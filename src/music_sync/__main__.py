@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 
+from .library import LibraryError, build_from_state, scan_to_state
 from .spotify import DEFAULT_SCOPES, SpotifyError, login, sync_catalogue
 
 
@@ -26,6 +27,15 @@ def build_parser():
     sync.add_argument("--client-id", help="Spotify application client ID; defaults to SPOTIFY_CLIENT_ID")
     sync.add_argument("--playlist", action="append", default=[], help="Playlist ID to include; repeat as needed. Defaults to all readable playlists.")
     sync.add_argument("--liked-songs", action="store_true", help="Also snapshot Spotify Liked Songs.")
+
+    scan = subcommands.add_parser("library-scan", help="Index an owned offline library without changing it")
+    scan.add_argument("--library-root", required=True, help="Existing offline audio-library directory")
+
+    build = subcommands.add_parser("library-build", help="Build a new canonical library and Spotify playlist reference view")
+    build.add_argument("--scan", default=None, help="Path to offline-library.json (default: STATE_DIR/offline-library.json)")
+    build.add_argument("--spotify-snapshot", default=None, help="Path to spotify-library.json (default: STATE_DIR/spotify-library.json when present)")
+    build.add_argument("--output-root", default="managed-library", help="A new output directory; it must not already exist")
+    build.add_argument("--materialize", choices=("hardlink", "copy"), default="hardlink", help="How canonical files are materialized (default: hardlink)")
     return parser
 
 
@@ -53,7 +63,21 @@ def main(argv=None):
             if snapshot["unavailable_playlists"]:
                 print("Warning: {0} playlist(s) could not be read; see unavailable_playlists in the snapshot.".format(len(snapshot["unavailable_playlists"])), file=sys.stderr)
             return 0
-    except SpotifyError as error:
+        if args.command == "library-scan":
+            path, scan = scan_to_state(args.library_root, args.state_dir)
+            print("Indexed {0} audio files ({1} unreadable) at {2}.".format(len(scan["tracks"]), len(scan["errors"]), os.path.abspath(path)))
+            return 0
+        if args.command == "library-build":
+            scan_path = args.scan or os.path.join(args.state_dir, "offline-library.json")
+            spotify_snapshot = args.spotify_snapshot
+            if spotify_snapshot is None:
+                candidate = os.path.join(args.state_dir, "spotify-library.json")
+                spotify_snapshot = candidate if os.path.exists(candidate) else None
+            catalogue, matches = build_from_state(scan_path, args.output_root, spotify_snapshot, args.materialize)
+            print("Built {0} canonical tracks ({1} duplicate source files) in {2}.".format(len(catalogue["canonical_tracks"]), len(catalogue["duplicates"]), os.path.abspath(args.output_root)))
+            print("Spotify references: {0} matched, {1} unmatched.".format(sum(1 for item in matches if item["matched"]), sum(1 for item in matches if not item["matched"])))
+            return 0
+    except (SpotifyError, LibraryError) as error:
         print("Error: {0}".format(error), file=sys.stderr)
         return 1
     return 2

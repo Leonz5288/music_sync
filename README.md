@@ -6,8 +6,6 @@ The first feature is a Spotify OAuth PKCE sync that saves a reproducible local s
 
 ## Install for development
 
-This project currently has no required third-party Python packages.
-
 ```sh
 cd ~/code/music_sync
 python3 -m pip install -e .
@@ -42,11 +40,43 @@ Spotify currently permits playlist-item reads only for playlists that you own or
 
 ## Planned commands
 
-- `library-scan`: index the existing offline library without modifying it.
-- `library-build`: select canonical files, classify their quality, and make playlist reference views.
+## Canonical offline-library view
+
+The original library is scanned but never renamed, moved, or deleted. Build a new canonical view from it instead:
+
+```sh
+music-sync --state-dir state library-scan --library-root '/path/to/current offline library'
+music-sync --state-dir state library-build --output-root managed-library
+```
+
+`managed-library/` must not already exist. This is deliberate: a generated view is never silently overwritten.
+
+The output has two layers:
+
+```text
+managed-library/
+  library/
+    lossless-hires/
+    lossless-cd/
+    lossless-unknown/
+    lossy/
+  playlists/
+    Your Spotify Playlist -- abc12345/
+      0001 - Song -- canonical-id.flac -> ../../library/...
+  catalogue.json
+  spotify-match-report.json
+```
+
+Each recording gets one canonical file when there is a strong identity: identical file hash, MusicBrainz Recording ID, or ISRC. Normalized artist/title/duration is deliberately **not** auto-merged; it is reported as a possible duplicate because radio edits and alternate masters can share those fields. The current technical-quality tie-breaker prefers lossless, then sample rate, bit depth, and bitrate. Other files in the same group are recorded in `catalogue.json`; they are not deleted.
+
+Canonical files use hardlinks by default, so the generated source view does not duplicate disk blocks when it is on the same filesystem as the original library. If the source is on another volume, explicitly use `--materialize copy`; the original remains untouched. Spotify playlist folders contain relative symbolic links and may therefore reference the same canonical song from any number of playlists.
+
+`lossless-hires` is only a container/specification classification at this stage, not proof that a source is native Hi-Res. The following analysis module adds a separate provenance-risk assessment.
+
+## Planned command
+
 - `quality-analyze`: flag likely fake lossless and upsampled Hi-Res files without claiming to prove provenance.
 
 ## Safety model
 
 The original offline library remains untouched. The managed canonical library and playlist views are generated separately. Any future removal action will require an explicit command and a dry-run report.
-
