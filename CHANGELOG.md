@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — quality provenance-risk analysis
+
+- Added FFT-based high-frequency and effective-bit-depth inspection.
+- Added cautious fake-lossless and upsampled-Hi-Res verdicts with per-file evidence.
+- Added optional quality-report integration to separate contradicted sources from technical Hi-Res folders.
+- Never labels a source “native master” solely from signal analysis.
+
 ## Unreleased — canonical offline-library view
 
 - Added non-destructive scanning of the existing local audio library.

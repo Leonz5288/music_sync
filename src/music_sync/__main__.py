@@ -7,6 +7,7 @@ import os
 import sys
 
 from .library import LibraryError, build_from_state, scan_to_state
+from .quality import QualityAnalysisError, analyse_to_report
 from .spotify import DEFAULT_SCOPES, SpotifyError, login, sync_catalogue
 
 
@@ -36,6 +37,13 @@ def build_parser():
     build.add_argument("--spotify-snapshot", default=None, help="Path to spotify-library.json (default: STATE_DIR/spotify-library.json when present)")
     build.add_argument("--output-root", default="managed-library", help="A new output directory; it must not already exist")
     build.add_argument("--materialize", choices=("hardlink", "copy"), default="hardlink", help="How canonical files are materialized (default: hardlink)")
+    build.add_argument("--quality-report", default=None, help="Optional quality-report.json; suspected files are separated into their own folders")
+
+    analyse = subcommands.add_parser("quality-analyze", help="Analyze a scanned library for evidence of false lossless or upsampled Hi-Res")
+    analyse.add_argument("--scan", default=None, help="Path to offline-library.json (default: STATE_DIR/offline-library.json)")
+    analyse.add_argument("--report", default=None, help="Output path (default: STATE_DIR/quality-report.json)")
+    analyse.add_argument("--max-seconds", type=int, default=90, help="Maximum decoded seconds per file (default: 90)")
+    analyse.add_argument("--ffmpeg", default="ffmpeg", help="ffmpeg executable name or path (default: ffmpeg)")
     return parser
 
 
@@ -73,11 +81,25 @@ def main(argv=None):
             if spotify_snapshot is None:
                 candidate = os.path.join(args.state_dir, "spotify-library.json")
                 spotify_snapshot = candidate if os.path.exists(candidate) else None
-            catalogue, matches = build_from_state(scan_path, args.output_root, spotify_snapshot, args.materialize)
+            catalogue, matches = build_from_state(scan_path, args.output_root, spotify_snapshot, args.materialize, args.quality_report)
             print("Built {0} canonical tracks ({1} duplicate source files) in {2}.".format(len(catalogue["canonical_tracks"]), len(catalogue["duplicates"]), os.path.abspath(args.output_root)))
             print("Spotify references: {0} matched, {1} unmatched.".format(sum(1 for item in matches if item["matched"]), sum(1 for item in matches if not item["matched"])))
             return 0
-    except (SpotifyError, LibraryError) as error:
+        if args.command == "quality-analyze":
+            from .storage import read_json
+            scan_path = args.scan or os.path.join(args.state_dir, "offline-library.json")
+            report_path = args.report or os.path.join(args.state_dir, "quality-report.json")
+            scan = read_json(scan_path)
+            if not scan:
+                raise QualityAnalysisError("Offline library scan does not exist: {0}".format(scan_path))
+            path, report = analyse_to_report(scan, report_path, args.max_seconds, args.ffmpeg)
+            verdicts = {}
+            for item in report["tracks"]:
+                verdicts[item["verdict"]] = verdicts.get(item["verdict"], 0) + 1
+            print("Analyzed {0} tracks ({1} errors) at {2}.".format(len(report["tracks"]), len(report["errors"]), os.path.abspath(path)))
+            print("Verdicts: {0}".format(", ".join("{0}={1}".format(name, count) for name, count in sorted(verdicts.items())) or "none"))
+            return 0
+    except (SpotifyError, LibraryError, QualityAnalysisError) as error:
         print("Error: {0}".format(error), file=sys.stderr)
         return 1
     return 2
