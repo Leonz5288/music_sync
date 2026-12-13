@@ -60,3 +60,7 @@
 ## Playback boundaries
 
 - Estimate restarts from the capture timeline, silent gaps and repeated audio. Check post-roll and retain short tails before silence. Rebuild existing jobs offline into separate review folders.
+
+## Batch recovery
+
+- Detect mid-track progress discontinuities, internal silence and possible repeated audio. Retry whole tracks with backoff, compare suspect takes locally and omit unconfirmed candidates from the review playlist.
