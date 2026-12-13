@@ -74,3 +74,8 @@
 
 - Removed Strict mode and the second full playback requirement. Keep interruption retries and report-only audio warnings. Recover old pending recordings offline with --recover-only.
 - Ignore zero-energy correlation candidates and use the end of the buffering gap when the playback clock restarts inside silence.
+
+## Retry budget and playback labels
+
+- Default to five retries after the initial attempt. Allow an explicit --retries value.
+- Read the playback bar in separate Chinese and English passes. Add a read-only diagnostic and distinguish missing titles, artists and clocks.

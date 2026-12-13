@@ -152,3 +152,7 @@ Regenerate reports without playing anything using the following commands. Older 
 python tools/report.py state/haze20
 python tools/report.py state/haze20-recut --plan state/haze20/plan.json
 ```
+
+### Inspect the current playback label
+
+With Spotify open on a track from the batch, run `python tools/play_quality.py state/dt10/plan.json`. This read-only diagnostic prints expected and recognized labels, clocks, and badge for the current window. It does not play audio or update recording evidence. Rebuild state/playing-quality after updating the Swift reader. The reader uses separate Traditional Chinese, Simplified Chinese and English passes over the controls. Missing labels, unreadable clocks and stale positions are reported separately.
