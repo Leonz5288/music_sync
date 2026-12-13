@@ -1,0 +1,54 @@
+"""Render an isolated float stream into a tagged review file."""
+import hashlib
+
+import numpy as np
+import soundfile as sf
+from mutagen.flac import FLAC
+from music_sync.storage import write_json
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def render(t, folder):
+    y = np.memmap(folder/"audio.raw", dtype="<f4", mode="r").reshape(-1, 2)
+    n = t["duration_ms"]*48
+    active = np.flatnonzero(np.max(abs(y[:48000*20]), axis=1) > 1e-7)
+    if not len(active):
+        raise ValueError("No audio onset")
+    start = int(active[0])
+    z = y[start:start+n]
+    if len(z) != n or not np.isfinite(z).all():
+        raise ValueError(f"Invalid samples or short capture {len(z)}/{n}")
+    peak = float(abs(z).max())
+    blocks = z[:n//4800*4800].reshape(-1, 9600)
+    quiet = np.max(abs(blocks), axis=1) < 1e-6
+    if peak < .001 or quiet.mean() > .15:
+        raise ValueError("Silent or excessive gaps")
+    gain = min(1., .99999/peak)
+    path = folder/"review.flac"
+    sf.write(path, z*gain, 48000, subtype="PCM_24")
+    f = FLAC(path)
+    f["title"], f["artist"], f["album"] = t["title"], t["artists"], t["album"]
+    f["spotify_uri"] = t["spotify_uri"]
+    if t.get("isrc"):
+        f["isrc"] = t["isrc"]
+    f.save()
+    with sf.SoundFile(path) as audio:
+        if len(audio) != n or audio.channels != 2 or audio.samplerate != 48000:
+            raise ValueError("Invalid FLAC format")
+        for i in range(0, n, 48000):
+            expected = z[i:i+48000]*gain
+            if np.max(abs(audio.read(len(expected))-expected)) > 1.3e-7:
+                raise ValueError("PCM roundtrip mismatch")
+    flags = []
+    if quiet[20:-20].any():
+        flags.append("internal_silence")
+    if abs(z[-2400:]).max() > .01:
+        flags.append("active_tail")
+    result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
+                  gain=gain, peak=peak, flags=flags, sha256=digest(path), quality="unverified")
+    write_json(folder/"record.json", result)
+    return result
