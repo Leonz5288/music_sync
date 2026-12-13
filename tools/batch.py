@@ -58,7 +58,8 @@ def recover_pending(track, root):
     return None
 
 
-def batch(folder, recover_only=False):
+def batch(folder, recover_only=False, retries=5):
+    max_attempts = retries+1
     plan = read_json(folder/"plan.json")
     entries = plan["entries"]
     index = {}
@@ -98,7 +99,7 @@ def batch(folder, recover_only=False):
             continue
         root = folder/key
         root.mkdir(exist_ok=True)
-        for attempt in range(1, 4):
+        for attempt in range(1, max_attempts+1):
             if (folder/"STOP").exists():
                 return 2
             print(time.strftime("%T"), i, t["title"], "attempt", attempt, flush=True)
@@ -125,11 +126,11 @@ def batch(folder, recover_only=False):
                 print("saved", info["mode"], info["flags"], flush=True)
                 save()
                 break
-            results[uri] = dict(status="failed" if attempt == 3 else "retrying",
+            results[uri] = dict(status="failed" if attempt == max_attempts else "retrying",
                                 error=reason, attempt=attempt)
             print(results[uri]["status"], reason, flush=True)
             save()
-            if attempt < 3:
+            if attempt < max_attempts:
                 time.sleep(5*attempt)
     summary = generate(folder, plan, results)
     print("Quality report", folder/"quality-report.html", summary, flush=True)
@@ -142,7 +143,11 @@ if __name__ == "__main__":
     cli.add_argument("folder", type=Path)
     cli.add_argument("--recover-only", action="store_true",
                      help="Restore completed takes and reports without starting Spotify")
+    cli.add_argument("--retries", type=int, default=5,
+                     help="Additional attempts per failed track (default 5)")
     args = cli.parse_args()
+    if args.retries < 0:
+        cli.error("--retries must be nonnegative")
     with open("state/record.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        raise SystemExit(batch(args.folder, args.recover_only))
+        raise SystemExit(batch(args.folder, args.recover_only, args.retries))
