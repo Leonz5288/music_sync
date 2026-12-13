@@ -4,12 +4,15 @@ from pathlib import Path
 
 from music_sync.storage import read_json, write_json
 from render import render
+from report import generate
 
 
 def recut(source, output):
-    entries = read_json(source/"plan.json")["entries"]
+    plan = read_json(source/"plan.json")
+    entries = plan["entries"]
     previous = read_json(source/"progress.json")
     output.mkdir(parents=True, exist_ok=False)
+    write_json(output/"plan.json", plan)
     results = {}
     lines = ["#EXTM3U"]
     for i, track in enumerate(entries, 1):
@@ -29,6 +32,7 @@ def recut(source, output):
             write_json(output/"progress.json", results)
         lines.append(results[uri]["file"])
     (output/"review.m3u8").write_text("\n".join(lines)+"\n", encoding="utf-8")
+    generate(output, plan, results)
 
 
 if __name__ == "__main__":

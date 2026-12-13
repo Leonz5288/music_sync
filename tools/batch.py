@@ -10,6 +10,7 @@ from music_sync.storage import read_json, write_json
 from session import capture, InterruptedPlayback
 from render import digest, render
 from confirm import compare_takes
+from report import generate
 
 
 def confirmed(root, uri):
@@ -47,7 +48,8 @@ def take(track, dest, strict, candidates):
 
 
 def batch(folder):
-    entries = read_json(folder/"plan.json")["entries"]
+    plan = read_json(folder/"plan.json")
+    entries = plan["entries"]
     index = {}
     for t in entries:
         index.setdefault(t["spotify_uri"], t)
@@ -70,6 +72,8 @@ def batch(folder):
             if "file" in item:
                 lines.append(item["file"])
         playlist.write_text("\n".join(lines)+"\n")
+
+        generate(folder, plan, results, verify=False)
 
     save()
     for i, (uri, t) in enumerate(index.items(), 1):
@@ -120,7 +124,10 @@ def batch(folder):
             save()
             if attempt < 3:
                 time.sleep(5*attempt)
-    return int(any("file" not in item for item in results.values()))
+    summary = generate(folder, plan, results)
+    print("Quality report", folder/"quality-report.html", summary, flush=True)
+    return int(summary["integrity"].get("ok", 0) != len(index)
+               or summary["playlist_order"] != "ok")
 
 
 if __name__ == "__main__":
