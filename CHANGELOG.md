@@ -1,5 +1,7 @@
 # Changelog
 
+- Added an experimental on-demand macOS Spotify output recorder with separate per-track review folders.
+
 - Added local reference comparison for DSD and PCM files with per-window timing, polarity, gain and residual measurements.
 
 - Added batch comparison of FLAC duplicate candidates.

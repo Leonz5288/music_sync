@@ -1,6 +1,6 @@
 # music-sync
 
-Read-only music inventory, FLAC screening and Spotify playlist reconciliation for a Mac and a first-generation Sony Walkman. P0 writes reports on the Mac. It does not acquire Spotify audio, change playback, or deploy to a player.
+Read-only music inventory, FLAC screening and Spotify playlist reconciliation for a Mac and a first-generation Sony Walkman. The catalogue CLI writes reports on the Mac. A separate experimental recorder controls Spotify desktop playback only when explicitly invoked.
 
 ## Environment
 
@@ -81,6 +81,20 @@ Use a new report name each time. The command runs locally with bundled FFmpeg an
 The report samples one second every two seconds, skipping quiet reference windows. Each search allows ±0.5 s of offset and fits a fractional delay and a shared stereo gain. Metrics cover frequencies below 20 kHz. Negative correlation indicates opposite polarity. More negative residual dB means less unmatched energy relative to the render. Weak windows include silent output or absolute correlation below 0.95. Inspect both lengths too, since the shorter file limits coverage.
 
 These measurements help identify different edits, timing drift and level changes. They cannot verify a streaming codec, original bit depth, DSD ultrasonic content or bit identity.
+
+## Experimental single-track macOS recording
+
+Start Spotify on this Mac with playback paused, the local output selected, Lossless selected, and normalization, crossfade, EQ and repeat off. Use a dedicated playback session. The command replaces the current playback selection, plays audibly in real time and pauses at the end. It requires macOS Screen & System Audio Recording and Automation permission for the host terminal. Grant these locally on first use.
+
+```sh
+mkdir -p state
+swiftc -parse-as-library tools/Capture.swift -o state/capture
+python tools/record.py spotify:track:YOUR_22_CHARACTER_ID
+```
+
+The local AppleScript controller and ScreenCaptureKit helper use no AI or model tokens. The helper selects Spotify audio only and writes no video. Keep the app and display available. The controller is experimental and has yet to be validated end to end. It does not check the quality badge or clear caches.
+
+Review state/recordings/<id>/ before importing. Raw stereo float audio is retained alongside a 24-bit 48 kHz FLAC and gain metadata. The first nonzero frame and catalogue duration are approximate boundaries. Check for leading silence, gaps and adjacent tracks. A pre-existing ID directory prevents overwrites, including after failed attempts. Move it aside before retrying. No automatic deployment or scheduled playback is enabled.
 
 ## Scope
 
