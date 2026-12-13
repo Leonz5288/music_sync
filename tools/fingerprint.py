@@ -14,7 +14,7 @@ def signature(path, seconds):
     parts = []
     for fraction in (.2, .5, .8):
         data = subprocess.check_output([
-            get_ffmpeg_exe(), "-nostdin", "-v", "error", "-ss", str(seconds*fraction),
+            get_ffmpeg_exe(), "-nostdin", "-v", "error", "-ss", str(max(0, min(seconds*fraction, seconds-10.1))),
             "-i", path, "-t", "10", "-map", "0:a:0", "-ar", "8000", "-ac", "1",
             "-f", "f32le", "-"], timeout=40, stderr=subprocess.PIPE)
         signal = np.frombuffer(data, dtype="<f4")

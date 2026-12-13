@@ -51,12 +51,14 @@ def local(row):
             performer, stem = stem.split(" - ", 1)
         elif stem.startswith("[") and "]" in stem:
             performer, stem = stem[1:].split("]", 1)
+        elif folder.startswith("Michael Jackson -"):
+            performer, album = "Michael Jackson", "Thriller"
+        elif "巴赫" in folder:
+            performer = "J.S. Bach"
         elif " - " in folder:
             performer, album = folder.split(" - ", 1)
         elif "Chopin" in folder:
             performer = "Chopin"
-        elif "巴赫" in folder:
-            performer = "J.S. Bach"
         elif folder.startswith("Leonard Bernstein"):
             performer = folder
     title = row.get("title") or stem.strip()
