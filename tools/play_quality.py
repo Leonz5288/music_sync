@@ -18,7 +18,11 @@ def read_badge(track, position, *, diagnose=False):
     if "error" in data:
         return {"error": data["error"]}
     lines = [line for line in data["lines"] if line["confidence"] >= .5]
-    bar = [line for line in lines if line["y"] < .16 and line["x"] < .25]
+    # Exclude playlist rows above the controls, especially on tall windows.
+    baselines = [l["y"] for l in lines if .20 < l["x"] < .5 and l["y"] < .1
+                 and re.fullmatch(r"\d+:[0-5]\d", l["text"])]
+    top = min(.16, min(baselines)*3.4) if baselines else .12
+    bar = [line for line in lines if line["y"] < top and line["x"] < .25]
     title = normalize(track["title"])
     artists = [normalize(a) for a in track["artists"]]
     def seconds(label):
