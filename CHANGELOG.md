@@ -1,5 +1,7 @@
 # Changelog
 
+- Added local reference comparison for DSD and PCM files with per-window timing, polarity, gain and residual measurements.
+
 - Added batch comparison of FLAC duplicate candidates.
 
 - Added account export import for users without an OAuth app. Tracks lacking durations require manual review.

@@ -16,6 +16,9 @@ dependencies = [
 license = "MIT"
 authors = [{name = "Leon Zhang"}]
 
+[project.optional-dependencies]
+reference = ["imageio-ffmpeg>=0.6"]
+
 [project.scripts]
 music-sync = "music_sync.__main__:main"
 

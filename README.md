@@ -69,6 +69,19 @@ Import, index and live sync replace the current view in catalogue.db, retaining 
 
 A unique candidate requires matching normalized title, lead artist and duration within two seconds. Conflicting valid ISRC values block automatic matches. Multiple candidates and timing conflicts need review. Missing means no candidate among readable tags. A filename-only match is insufficient.
 
+## Compare two local recordings
+
+```sh
+python -m pip install -e '.[reference]'
+python -m music_sync.reference 'path/to/reference.dff' 'path/to/render.flac' state/comparison.json
+```
+
+Use a new report name each time. The command runs locally with bundled FFmpeg and NumPy, without an AI service or account. Allow space beside the report for two temporary 48 kHz stereo float decodes (about 46 MB per minute of paired audio). Only the first audio stream is used.
+
+The report samples one second every two seconds, skipping quiet reference windows. Each search allows ±0.5 s of offset and fits a fractional delay and a shared stereo gain. Metrics cover frequencies below 20 kHz. Negative correlation indicates opposite polarity. More negative residual dB means less unmatched energy relative to the render. Weak windows include silent output or absolute correlation below 0.95. Inspect both lengths too, since the shorter file limits coverage.
+
+These measurements help identify different edits, timing drift and level changes. They cannot verify a streaming codec, original bit depth, DSD ultrasonic content or bit identity.
+
 ## Scope
 
 The original library-scan, library-build and quality-analyze commands remain experimental. They use separate schemas and technical quality folders. The older analyzer requires an external FFmpeg. Avoid running legacy builds on a player. Future deployment will use genre / album artist / album and relative playlist references. See [P0 decisions](docs/records/0004-p0.md).
