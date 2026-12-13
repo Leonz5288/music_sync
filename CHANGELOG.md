@@ -1,5 +1,9 @@
 # Changelog
 
+## P0 — Output inspection
+
+- Added macOS default output rate inspection and sample comparison for aligned local files. Neither command captures playback or changes system audio.
+
 ## P0 — Local catalogue
 
 - Added SQLite tracks, ordered playlist entries, sync changes and read-only device matching. Normalize ISRC and report conflicting versions. Spotify sync indexes automatically.

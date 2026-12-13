@@ -21,6 +21,9 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="music-sync")
     parser.add_argument("--state-dir", default="state", help="Local metadata/token directory (default: state)")
     subcommands = parser.add_subparsers(dest="command")
+    subcommands.add_parser("output-info", help="Inspect macOS default audio output")
+    compare_cmd = subcommands.add_parser("compare", help="Compare aligned local PCM samples")
+    compare_cmd.add_argument("files", nargs=2)
     catalogue = subcommands.add_parser("index", help="Deduplicate playlists and match the device inventory")
     catalogue.add_argument("--snapshot", help="Import an existing metadata snapshot")
     device = subcommands.add_parser("inventory", help="Read device tags without copying audio")
@@ -67,6 +70,12 @@ def main(argv=None):
     if args.command in ("spotify-login", "spotify-sync") and not client_id:
         parser.error("--client-id or SPOTIFY_CLIENT_ID is required")
     try:
+        if args.command in ("output-info", "compare"):
+            import json
+            from .output import output_info, compare
+            result = output_info() if args.command == "output-info" else compare(*args.files)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result.get("equal", True) else 1
         if args.command == "index":
             index(args.state_dir, args.snapshot)
             return 0
