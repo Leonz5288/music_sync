@@ -1,5 +1,9 @@
 # Changelog
 
+## P0 — Local catalogue
+
+- Added SQLite tracks, ordered playlist entries, sync changes and read-only device matching. Normalize ISRC and report conflicting versions. Spotify sync indexes automatically.
+
 ## P0 — Spotify
 
 - Start the loopback listener before opening the browser. Validate callback state before accepting responses.

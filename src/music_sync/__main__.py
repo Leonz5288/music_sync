@@ -8,6 +8,7 @@ import sys
 
 from .library import LibraryError, build_from_state, scan_to_state
 from .inventory import inventory
+from .catalogue import index
 from .quality import QualityAnalysisError, analyse_to_report
 from .spotify import DEFAULT_SCOPES, SpotifyError, login, sync_catalogue
 
@@ -20,6 +21,8 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="music-sync")
     parser.add_argument("--state-dir", default="state", help="Local metadata/token directory (default: state)")
     subcommands = parser.add_subparsers(dest="command")
+    catalogue = subcommands.add_parser("index", help="Deduplicate playlists and match the device inventory")
+    catalogue.add_argument("--snapshot", help="Import an existing metadata snapshot")
     device = subcommands.add_parser("inventory", help="Read device tags without copying audio")
     device.add_argument("root", nargs="?", default="/Volumes/WALKMAN/MUSIC")
     audit_cmd = subcommands.add_parser("audit", help="Screen FLAC files in the current inventory")
@@ -64,6 +67,9 @@ def main(argv=None):
     if args.command in ("spotify-login", "spotify-sync") and not client_id:
         parser.error("--client-id or SPOTIFY_CLIENT_ID is required")
     try:
+        if args.command == "index":
+            index(args.state_dir, args.snapshot)
+            return 0
         if args.command == "inventory":
             return int(inventory(args.root, args.state_dir))
         if args.command == "audit":
@@ -75,6 +81,7 @@ def main(argv=None):
             return 0
         if args.command == "spotify-sync":
             path, snapshot = sync_catalogue(client_id, args.state_dir, args.playlist, args.liked_songs, args.refresh)
+            index(args.state_dir, path)
             print("Saved {0} playlists and {1} tracks to {2}.".format(
                 len(snapshot["playlists"]),
                 sum(len(item["tracks"]) for item in snapshot["playlists"]),

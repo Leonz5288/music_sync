@@ -109,12 +109,17 @@ def quality_class(record):
     return "lossless-unknown"
 
 
+def isrc_key(value):
+    code = re.sub(r"[\s-]", "", value or "").upper()
+    return code if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}", code) else ""
+
+
 def recording_key(record):
     """Conservative identity order; weak title matches are never used when tags are absent."""
     mbid = normalise_text(record.get("musicbrainz_recording_id"))
     if mbid:
         return "mb-recording:" + mbid
-    isrc = normalise_text(record.get("isrc"))
+    isrc = isrc_key(record.get("isrc"))
     if isrc:
         return "isrc:" + isrc
     artist = normalise_text(record.get("artist"))
@@ -228,9 +233,9 @@ def _materialize(source, destination, mode):
 
 
 def _spotify_match(track, canonical):
-    isrc = normalise_text(track.get("isrc"))
+    isrc = isrc_key(track.get("isrc"))
     if isrc:
-        matched = [item for item in canonical if normalise_text(item.get("isrc")) == isrc]
+        matched = [item for item in canonical if isrc_key(item.get("isrc")) == isrc]
         if len(matched) == 1:
             return matched[0], "isrc"
     artist = normalise_text((track.get("artists") or [""])[0])
@@ -239,6 +244,8 @@ def _spotify_match(track, canonical):
     if artist and title and duration:
         matched = []
         for item in canonical:
+            if isrc and isrc_key(item.get("isrc")) not in ("", isrc):
+                continue
             if normalise_text(item.get("artist")) != artist or normalise_text(item.get("title")) != title:
                 continue
             if abs(float(item.get("duration_seconds") or 0) * 1000 - float(duration)) <= 2000:
