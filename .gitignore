@@ -5,3 +5,9 @@ __pycache__/
 state/
 managed-library/
 reports/
+.local-tmp/
+*.egg-info/
+.env
+.DS_Store
+build/
+dist/

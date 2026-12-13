@@ -54,7 +54,7 @@ def main(argv=None):
         parser.print_help()
         return 2
     client_id = _client_id(getattr(args, "client_id", None))
-    if not client_id:
+    if args.command in ("spotify-login", "spotify-sync") and not client_id:
         parser.error("--client-id or SPOTIFY_CLIENT_ID is required")
     try:
         if args.command == "spotify-login":

@@ -8,11 +8,12 @@ The first feature is a Spotify OAuth PKCE sync that saves a reproducible local s
 
 ```sh
 cd ~/code/music_sync
-python3 -m pip install -e .
-python3 -m unittest discover -s tests
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
 ```
 
-Python 3.7 or newer is supported for the command-line core.
+Use Python 3.14 in the project environment. Local commands work without a Spotify client ID.
 
 ## Spotify setup and sync
 
