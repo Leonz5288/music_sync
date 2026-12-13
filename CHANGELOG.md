@@ -1,5 +1,7 @@
 # Changelog
 
+- Added account export import for users without an OAuth app. Tracks lacking durations require manual review.
+
 ## P0 — Output inspection
 
 - Added macOS default output rate inspection and sample comparison for aligned local files. Neither command captures playback or changes system audio.
