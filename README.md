@@ -107,6 +107,7 @@ Use a recent local playlist snapshot. Start the Spotify desktop client on this M
 ```sh
 mkdir -p state
 swiftc -parse-as-library tools/Capture.swift -o state/capture
+swiftc -parse-as-library tools/PlayingQuality.swift -o state/playing-quality
 python tools/queue_plan.py state/live/spotify-library.json 'Sultry Haze' state/haze20 --limit 20
 caffeinate -i python -u tools/batch.py state/haze20 >>state/haze20/run.log 2>&1
 ```
@@ -116,7 +117,7 @@ The plan freezes the first N positions in snapshot order. The recording process 
 - Read run.log and progress.json for status. Create state/haze20/STOP to stop between tracks. Remove the marker and rerun only the last command to resume.
 - One lock protects local batch playback. A retry uses a new attempt directory. On restart each successful file is checked against its recorded SHA-256. The local review.m3u8 preserves order and repeats with relative references to a single export per Spotify ID. Failed items are omitted.
 - The worker checks the desktop track ID, timing and duration, pauses at the transition, and checks decoded FLAC samples against the gain-adjusted capture. Severe silence or short files fail. Unexpected playback changes during a track stop the batch. Inspect flags for internal silence and active tails.
-- Batch exports use the playback clock, gaps and prefix correlation to identify restarts. The older single-track command still uses the first signal above a small threshold. Intentional leading silence, automatic transitions and playback glitches can shift boundaries. Catalogue length and a matching hash alone cannot prove musical completeness. Source codec, Lossless badge and cache state remain unverified. This review folder is local and is never automatically copied to the Walkman.
+- Batch exports use the playback clock, gaps and prefix correlation to identify restarts. The older single-track command still uses the first signal above a small threshold. Intentional leading silence, automatic transitions and playback glitches can shift boundaries. Catalogue length and a matching hash alone cannot prove musical completeness. Playback badges are sampled separately. Source codec and cache state remain unverified. This review folder is local and is never automatically copied to the Walkman.
 
 ### Recut a completed job offline
 
@@ -137,3 +138,18 @@ The normal batch command runs locally in Standard mode. No model or external com
 - Strict mode checks consecutive one-second stereo windows, allowing local alignment within 50 ms. Active windows require correlation of at least 0.97. Timing spread must stay below 25 ms. Repeated defects can still agree. This checks consistency, not the source codec.
 - Only accepted files enter review.m3u8. Review flags remain visible even on matching takes. Failed items are skipped after the third attempt and the batch exits 1 after processing the remaining tracks. Pending attempts are retained for inspection. A restart keeps the Strict requirement but begins a new set of comparisons. Previously completed legacy jobs remain resumable by hash.
 - A pause or unexpected track change during normal playback stops the queue with exit 2. Spotify may report buffering as a pause. In that case the worker cannot tell it apart from user intervention and leaves playback alone. A same-track seek can trigger a retry. The STOP marker is checked between attempts.
+
+### Per-track Spotify playback quality and batch reports
+
+On macOS 14 or later, compile the PlayingQuality helper in the batch instructions. Keep a normal, unminimized Spotify window with the English playback bar visible. The optional Playing quality side panel can also show bit depth. The helper uses existing screen recording permission and runs Apple Vision OCR locally on the Spotify window. No screenshot is saved. No chat session or model API is needed.
+
+The batch samples near 12%, 50% and 85% of playback, checking the current URI, track label, artist and elapsed time. Each attempt stores playing-quality.json. Three matching readings yield the displayed tier. Different observed tiers yield mixed. Missing samples, unreadable badges, unsupported layouts and helper failures yield unverified. The monitor cannot rule out a fallback between samples or verify cached bytes. It does not infer source quality from the export format, settings or highest available quality. Quality observations do not block exports or force retries.
+
+Open quality-report.html in the job folder for the local track links, observations, warnings and verification results. The machine-readable companion is quality-report.json. Live checkpoints show unchecked until final verification. Completed batches and offline recuts verify the file hash, frame count, FLAC format, Spotify ID and relative playlist order. Repeated playlist entries count once in the quality table.
+
+Regenerate reports without playing anything using the following commands. Older recuts may need the original plan. Past jobs without observations remain unverified.
+
+```sh
+python tools/report.py state/haze20
+python tools/report.py state/haze20-recut --plan state/haze20/plan.json
+```

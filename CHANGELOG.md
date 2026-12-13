@@ -64,3 +64,8 @@
 ## Batch recovery
 
 - Detect mid-track progress discontinuities, internal silence and possible repeated audio. Retry whole tracks with backoff, compare suspect takes locally and omit unconfirmed candidates from the review playlist.
+
+## Playback quality and batch reports
+
+- Added local Spotify window recognition and three playback checks per recording attempt. Carry the actual attempt evidence through offline recuts.
+- Generate HTML and JSON quality summaries with links, flags, metadata, hashes and playlist verification. Historical exports without evidence stay unverified.
