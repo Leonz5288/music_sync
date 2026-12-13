@@ -79,3 +79,7 @@
 
 - Default to five retries after the initial attempt. Allow an explicit --retries value.
 - Read the playback bar in separate Chinese and English passes. Add a read-only diagnostic and distinguish missing titles, artists and clocks.
+
+## Playback evidence fallback
+
+- Check URI, exact artist, both clocks and badge when a title cannot be matched. Retain playback-bar OCR for diagnosis and distinguish fallback observations in local reports.

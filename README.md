@@ -156,3 +156,9 @@ python tools/report.py state/haze20-recut --plan state/haze20/plan.json
 ### Inspect the current playback label
 
 With Spotify open on a track from the batch, run `python tools/play_quality.py state/dt10/plan.json`. This read-only diagnostic prints expected and recognized labels, clocks, and badge for the current window. It does not play audio or update recording evidence. Rebuild state/playing-quality after updating the Swift reader. The reader uses separate Traditional Chinese, Simplified Chinese and English passes over the controls. Missing labels, unreadable clocks and stale positions are reported separately.
+
+### Playback evidence when OCR misses the title
+
+A reading normally uses the title, artist, current time and playback badge. If the title is missing or misread, the fallback requires the expected Spotify URI before and after the reading, an exact normalized artist label, one unambiguous elapsed time within 3 seconds, one total duration within 1 second and a unique badge beside the playback clock. Playback must advance. All three observations must still agree for a Lossless result. A title mismatch alone never initiates another recording.
+
+Each new attempt retains playback-bar OCR strings, language pass, bounding-box coordinates and confidence in playing-quality.json, including unsuccessful readings where text was available. Low-confidence text is retained only for diagnosis. No images are written. The local HTML report exposes these details under each observation and counts tracks that used fallback verification separately. The JSON report includes the same evidence. Keep these local reports private. Older measurements without the readings cannot be upgraded retroactively.
