@@ -1,0 +1,86 @@
+"""Reconcile a snapshot against read-only inventory and verified batch exports."""
+from collections import defaultdict
+from pathlib import Path
+
+from mutagen.flac import FLAC
+from music_sync.storage import read_json
+from identity import local, online_groups, identity, isrc_key
+from render import digest
+
+
+def reconcile(root, batches):
+    inventory = read_json(root/"device.json")
+    snapshot = read_json(root/"spotify-library.json")
+    if snapshot.get("unavailable_playlists") or any(p.get("stale") for p in snapshot["playlists"]):
+        raise ValueError("Use a complete playlist snapshot")
+    copies = {r["paths"][1]:r["paths"][0] for r in read_json(root/"pcm.json") if r["equal"]}
+    media, names, codes = {}, defaultdict(set), defaultdict(set)
+    for row in inventory["tracks"]:
+        m = local(row)
+        path = copies.get(m["path"], m["path"])
+        if path == m["path"]:
+            media[path] = m
+        if m["isrc"]:
+            codes[m["isrc"]].add(path)
+        name = identity(m["title"], m["artist"].split(", ")[0])
+        if all(name):
+            names[name].add(path)
+    tracks, playlists = {}, []
+    for p in snapshot["playlists"]:
+        ids = []
+        for i,t in enumerate(p["tracks"], 1):
+            tid = t["spotify_id"] or f'unresolved:{p["spotify_id"]}:{i}'
+            tracks.setdefault(tid, t)
+            ids.append(tid)
+        playlists.append(dict(name=p["name"], id=p["spotify_id"], ids=ids))
+    exports = defaultdict(list)
+    for batch in batches:
+        for item in read_json(batch/"quality-report.json")["tracks"]:
+            if item["status"] != "exported" or item.get("integrity") != "ok":
+                continue
+            path = (batch/item["file"]).resolve()
+            if not path.is_relative_to(batch.resolve()) or digest(path) != item["sha256"]:
+                raise ValueError(f"Changed export {path}")
+            if FLAC(path).get("spotify_uri") != [item["uri"]]:
+                raise ValueError(f"Wrong export {path}")
+            exports[item["uri"]].append((item, path))
+    groups = []
+    for ids in online_groups(tracks):
+        t = tracks[ids[0]]
+        code = isrc_key(t.get("isrc"))
+        name = identity(t["title"], (t["artists"] or [""])[0])
+        possible = names[name] | codes[code]
+        valid = []
+        for path in sorted(possible):
+            m = media[path]
+            if path not in names[name] or (code and m["isrc"] and m["isrc"] != code):
+                continue
+            if all(tracks[k].get("duration_ms") and abs(m["ms"]-tracks[k]["duration_ms"]) <= 2000
+                   for k in ids):
+                valid.append(path)
+        exact = [path for path in valid if path in codes[code]]
+        best = exact or valid
+        chosen = best[0] if len(best) == 1 else None
+        status = "isrc" if exact else "metadata"
+        if chosen and media[chosen]["inferred"]:
+            status = "path_inferred"
+        if not chosen:
+            status = "review" if possible else "missing"
+        recordings = []
+        for k in ids:
+            for item, path in exports.get(tracks[k].get("spotify_uri"), []):
+                st = path.stat()
+                media[str(path)] = dict(path=str(path), title=t["title"], artist=t["artists"][0],
+                    album_artist=(t.get("album_artists") or t["artists"])[0], album=t["album"],
+                    genre=None, ms=t["duration_ms"], isrc=code, stamp=[st.st_size, st.st_mtime_ns],
+                    quality=item["quality"], flags=item["flags"], sha256=item["sha256"])
+                recordings.append(str(path))
+        if not chosen and recordings:
+            chosen = recordings[0]
+            status = "capture"
+        if not t.get("spotify_id"):
+            status = "local"
+        groups.append(dict(ids=ids, source=chosen, status=status, candidates=sorted(possible),
+                           captures=recordings))
+    return dict(tracks=tracks, playlists=playlists, groups=groups, media=media,
+                copies=copies, errors=inventory["errors"])
