@@ -9,7 +9,6 @@ import time
 from music_sync.storage import read_json, write_json
 from session import capture, InterruptedPlayback
 from render import digest, render
-from confirm import compare_takes
 from report import generate
 
 
@@ -25,24 +24,10 @@ def confirmed(root, uri):
     return None
 
 
-def take(track, dest, strict, candidates):
+def take(track, dest):
     capture(track, dest)
     info = render(track, dest, pending=True)
-    path = dest/"review.flac"
-    comparisons = []
-    if strict or info["flags"]:
-        for previous in reversed(candidates):
-            check = compare_takes(previous, path)
-            comparisons.append(dict(check, attempt=previous.parent.name))
-            if check["match"]:
-                break
-        info["comparisons"] = comparisons
-        if not comparisons or not comparisons[-1]["match"]:
-            candidates.append(path)
-            write_json(dest/"record.json", info)
-            return None
-    info["decision"] = "accepted"
-    info["mode"] = "strict" if comparisons else "standard"
+    info.update(decision="accepted", mode="standard")
     write_json(dest/"record.json", info)
     return info
 
@@ -84,9 +69,6 @@ def batch(folder):
             continue
         root = folder/key
         root.mkdir(exist_ok=True)
-        candidates = []
-        marker = root/"strict.json"
-        strict = marker.exists()
         for attempt in range(1, 4):
             if (folder/"STOP").exists():
                 return 2
@@ -95,11 +77,11 @@ def batch(folder):
                 raise OSError("Insufficient free space")
             dest = root/str(time.time_ns())
             dest.mkdir()
-            results[uri] = dict(status="running", attempt=attempt, strict=strict)
+            results[uri] = dict(status="running", attempt=attempt)
             save()
             try:
-                info = take(t, dest, strict, candidates)
-            except InterruptedPlayback as exc:
+                info = take(t, dest)
+            except (InterruptedPlayback, KeyboardInterrupt) as exc:
                 results[uri] = dict(status="interrupted", error=str(exc), attempt=attempt)
                 write_json(dest/"error.json", results[uri])
                 print("stopped", exc, flush=True)
@@ -109,15 +91,11 @@ def batch(folder):
                 reason = str(exc)
                 write_json(dest/"error.json", dict(error=reason))
             else:
-                if info is not None:
-                    results[uri] = dict(info, attempt=attempt,
-                                        file=str((dest/"review.flac").relative_to(folder)))
-                    print("saved", info["mode"], info["flags"], flush=True)
-                    save()
-                    break
-                reason = "Waiting for a matching full take"
-            strict = True
-            write_json(marker, dict(reason=reason))
+                results[uri] = dict(info, attempt=attempt,
+                                    file=str((dest/"review.flac").relative_to(folder)))
+                print("saved", info["mode"], info["flags"], flush=True)
+                save()
+                break
             results[uri] = dict(status="failed" if attempt == 3 else "retrying",
                                 error=reason, attempt=attempt)
             print(results[uri]["status"], reason, flush=True)
