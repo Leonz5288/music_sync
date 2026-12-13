@@ -12,7 +12,7 @@ def normalize(value):
     return "".join(c for c in unicodedata.normalize("NFKD", value.casefold()) if c.isalnum())
 
 
-def read_badge(track, position, *, diagnose=False):
+def read_badge(track, position, observed_uri, *, diagnose=False):
     raw = subprocess.run(["state/playing-quality"], capture_output=True, timeout=10, check=True)
     data = json.loads(raw.stdout)
     if "error" in data:
@@ -29,6 +29,9 @@ def read_badge(track, position, *, diagnose=False):
                         (l["y"] < top and l["x"] < .25) or
                         (.20 < l["x"] < .85 and l["y"] < .1 and
                          re.fullmatch(r"[0-9:：. ]{3,9}", l["text"]))]}
+    evidence["observed_uri"] = observed_uri
+    if observed_uri != track["spotify_uri"]:
+        return dict(evidence, error="uri_mismatch")
     return {**evidence, **classify(track, position, lines, bar, diagnose)}
 
 
@@ -39,10 +42,10 @@ def classify(track, position, lines, bar, diagnose):
         minutes, rest = label.split(":")
         return int(minutes)*60+int(rest)
 
-    duration_ok = any(l["y"] < .1 and .50 < l["x"] < .85 and
-                      re.fullmatch(r"\d+:\d\d", l["text"]) and
-                      abs(seconds(l["text"])-track["duration_ms"]/1000) <= 1
-                      for l in lines)
+    durations = {l["text"] for l in lines if l["y"] < .1 and .50 < l["x"] < .85
+                 and re.fullmatch(r"\d+:[0-5]\d", l["text"])}
+    duration_ok = any(abs(seconds(d)-track["duration_ms"]/1000) <= 1 for d in durations)
+
     def title_matches(line):
         label = normalize(line["text"])
         return bool(label) and (label == title or (
@@ -57,21 +60,36 @@ def classify(track, position, lines, bar, diagnose):
         print("Playback labels:", sorted({l["text"] for l in bar}))
         print("Player seconds:", round(position, 2), "OCR clocks:", clocks)
         print("Title:", title_ok, "Artist:", artist_ok, "Duration:", duration_ok)
-    if not title_ok or not artist_ok:
-        missing = [name for name, ok in (("title", title_ok), ("artist", artist_ok)) if not ok]
-        return {"error": "_and_".join(missing)+"_mismatch", "duration_match": duration_ok}
+    # Without title evidence require exact artist text and unambiguous clocks.
+    exact_artist = any(normalize(l["text"]) in artists and normalize(l["text"]) for l in bar)
+    position_ok = any(abs(seconds(c)-position) <= 3 for c in clocks)
+    checks = dict(title=title_ok, artist=artist_ok, exact_artist=exact_artist,
+                  duration=duration_ok, position=position_ok)
+    result = {"checks": checks}
+    if not artist_ok:
+        return dict(result, error="artist_mismatch" if title_ok else "title_and_artist_mismatch")
     if not clocks:
-        return {"error": "clock_unreadable"}
-    if not any(abs(seconds(c)-position) <= 3 for c in clocks):
-        return {"error": "stale_position", "observed_clocks": clocks}
+        return dict(result, error="clock_unreadable")
+    if not position_ok:
+        return dict(result, error="stale_position", observed_clocks=clocks)
+    if not title_ok:
+        if not exact_artist:
+            return dict(result, error="fallback_artist_ambiguous")
+        if not duration_ok or len({seconds(d) for d in durations}) != 1:
+            return dict(result, error="fallback_duration_mismatch")
+        if len({seconds(c) for c in clocks}) != 1:
+            return dict(result, error="fallback_clock_ambiguous")
     tiers = {"lossless":"lossless", "veryhigh":"very_high", "high":"high",
              "normal":"normal", "low":"low"}
-    badges = {tiers[normalize(l["text"])] for l in bar if l["y"] < .075
+    clock_y = [l["y"] for l in lines if .20 < l["x"] < .5 and l["text"] in clocks]
+    badges = {tiers[normalize(l["text"])] for l in bar
+              if any(abs(l["y"]-y) < .015 for y in clock_y)
               and normalize(l["text"]) in tiers and normalize(l["text"]) not in [title, *artists]}
     if len(badges) != 1:
-        return {"error": "no_unique_badge"}
+        return dict(result, error="no_unique_badge")
     tier = badges.pop()
-    result = {"tier": tier, "source": "now_playing_badge"}
+    result.update(tier=tier, source="now_playing_badge",
+                  verification="title" if title_ok else "fallback")
     # Read bit depth only inside Playing quality, never the maximum capability.
     headings = [l for l in lines if l["x"] > .58 and normalize(l["text"]) == "playingquality"]
     for heading in headings:
@@ -105,26 +123,26 @@ class Monitor:
         write_json(self.path, dict(uri=self.track["spotify_uri"], quality=summarize(self.samples),
                                    samples=self.samples))
 
-    def finish(self, pos=None):
+    def finish(self, pos=None, uri=None):
         if self.future is not None:
             try:
                 evidence = self.future.result()
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
                 evidence = {"error": type(exc).__name__}
-            if pos is None or not 0 < pos-self.at < 12:
+            if pos is None or uri != self.track["spotify_uri"] or not 0 < pos-self.at < 12:
                 evidence = {"error": "position_not_confirmed", "ocr": evidence.get("ocr", [])}
             self.samples.append(dict(position=self.at, **evidence))
             self.future = None
             self.save()
 
-    def observe(self, pos):
+    def observe(self, pos, uri):
         if self.future is not None and not self.future.done():
             return
-        self.finish(pos)
+        self.finish(pos, uri)
         index = len(self.samples)
         if index < 3 and pos >= self.track["duration_ms"]/1000*(.12, .50, .85)[index]:
             self.at = pos
-            self.future = self.pool.submit(read_badge, self.track, pos)
+            self.future = self.pool.submit(read_badge, self.track, pos, uri)
 
     def close(self):
         self.pool.shutdown(wait=True)
@@ -145,4 +163,4 @@ if __name__ == "__main__":
     if not track:
         cli.error("The selected track is outside this plan")
     print(state, track["title"], track["artists"], "(diagnostic only)")
-    print(read_badge(track, float(pos), diagnose=True))
+    print(read_badge(track, float(pos), uri, diagnose=True))

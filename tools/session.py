@@ -77,7 +77,7 @@ def capture(track, folder):
                     check_progress(observations[-2], observations[-1], ms/1000)
                 if pos > elapsed+3:
                     raise Discontinuity("Playback skipped forward")
-                monitor.observe(pos)
+                monitor.observe(pos, current)
                 last = pos
                 time.sleep(.3 if ms/1000-pos < 4 else 1.5)
             spotify("pause")
