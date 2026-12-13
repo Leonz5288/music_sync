@@ -12,7 +12,7 @@ def normalize(value):
     return "".join(c for c in unicodedata.normalize("NFKD", value.casefold()) if c.isalnum())
 
 
-def read_badge(track, position):
+def read_badge(track, position, *, diagnose=False):
     raw = subprocess.run(["state/playing-quality"], capture_output=True, timeout=10, check=True)
     data = json.loads(raw.stdout)
     if "error" in data:
@@ -35,14 +35,21 @@ def read_badge(track, position):
             duration_ok and len(label) >= 12 and title.startswith(label)
             and line["text"].rstrip().endswith(("…", "..."))))
 
-    if not any(title_matches(l) for l in bar) or not any(
-        a and a in normalize(l["text"]) for l in bar for a in artists
-    ):
-        return {"error": "track_label_mismatch"}
-    clocks = [l["text"] for l in lines if l["y"] < .1 and .20 < l["x"] < .5
-              and re.fullmatch(r"\d+:\d\d", l["text"])]
+    title_ok = any(title_matches(l) for l in bar)
+    artist_ok = any(a and a in normalize(l["text"]) for l in bar for a in artists)
+    clocks = sorted({l["text"] for l in lines if l["y"] < .1 and .20 < l["x"] < .5
+                     and re.fullmatch(r"\d+:[0-5]\d", l["text"])})
+    if diagnose:
+        print("Playback labels:", sorted({l["text"] for l in bar}))
+        print("Player seconds:", round(position, 2), "OCR clocks:", clocks)
+        print("Title:", title_ok, "Artist:", artist_ok, "Duration:", duration_ok)
+    if not title_ok or not artist_ok:
+        missing = [name for name, ok in (("title", title_ok), ("artist", artist_ok)) if not ok]
+        return {"error": "_and_".join(missing)+"_mismatch", "duration_match": duration_ok}
+    if not clocks:
+        return {"error": "clock_unreadable"}
     if not any(abs(seconds(c)-position) <= 3 for c in clocks):
-        return {"error": "stale_position"}
+        return {"error": "stale_position", "observed_clocks": clocks}
     tiers = {"lossless":"lossless", "veryhigh":"very_high", "high":"high",
              "normal":"normal", "low":"low"}
     badges = {tiers[normalize(l["text"])] for l in bar if l["y"] < .075
@@ -106,3 +113,19 @@ class Monitor:
     def close(self):
         self.pool.shutdown(wait=True, cancel_futures=True)
         self.save()
+
+
+if __name__ == "__main__":
+    import argparse
+    from music_sync.storage import read_json
+    from record import spotify
+
+    cli = argparse.ArgumentParser(description="Inspect current Spotify labels without playback or writes")
+    cli.add_argument("plan", help="Path to the batch plan.json")
+    args = cli.parse_args()
+    state, uri, pos = spotify("get {player state as text, id of current track, player position}").split(", ")
+    track = next((t for t in read_json(args.plan)["entries"] if t["spotify_uri"] == uri), None)
+    if not track:
+        cli.error("The selected track is outside this plan")
+    print(state, track["title"], track["artists"], "(diagnostic only)")
+    print(read_badge(track, float(pos), diagnose=True))
