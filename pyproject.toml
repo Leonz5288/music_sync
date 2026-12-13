@@ -18,6 +18,7 @@ authors = [{name = "Leon Zhang"}]
 
 [project.optional-dependencies]
 reference = ["imageio-ffmpeg>=0.6"]
+planning = ["opencc-python-reimplemented>=0.1.7", "imageio-ffmpeg>=0.6"]
 
 [project.scripts]
 music-sync = "music_sync.__main__:main"
