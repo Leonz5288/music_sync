@@ -23,6 +23,16 @@ def read_badge(track, position, *, diagnose=False):
                  and re.fullmatch(r"\d+:[0-5]\d", l["text"])]
     top = min(.16, min(baselines)*3.4) if baselines else .12
     bar = [line for line in lines if line["y"] < top and line["x"] < .25]
+    # Keep original low-confidence readings for diagnosis only. Do not retain
+    # the rest of the Spotify window or feed these readings into matching.
+    evidence = {"ocr": [l for l in data["lines"] if
+                        (l["y"] < top and l["x"] < .25) or
+                        (.20 < l["x"] < .85 and l["y"] < .1 and
+                         re.fullmatch(r"[0-9:：. ]{3,9}", l["text"]))]}
+    return {**evidence, **classify(track, position, lines, bar, diagnose)}
+
+
+def classify(track, position, lines, bar, diagnose):
     title = normalize(track["title"])
     artists = [normalize(a) for a in track["artists"]]
     def seconds(label):
@@ -95,27 +105,30 @@ class Monitor:
         write_json(self.path, dict(uri=self.track["spotify_uri"], quality=summarize(self.samples),
                                    samples=self.samples))
 
-    def observe(self, pos):
-        # Invoked only while Apple Events reports the selected URI playing.
+    def finish(self, pos=None):
         if self.future is not None:
-            if not self.future.done():
-                return
             try:
                 evidence = self.future.result()
             except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
                 evidence = {"error": type(exc).__name__}
-            if not 0 < pos-self.at < 12:
-                evidence = {"error": "position_not_confirmed"}
+            if pos is None or not 0 < pos-self.at < 12:
+                evidence = {"error": "position_not_confirmed", "ocr": evidence.get("ocr", [])}
             self.samples.append(dict(position=self.at, **evidence))
             self.future = None
             self.save()
+
+    def observe(self, pos):
+        if self.future is not None and not self.future.done():
+            return
+        self.finish(pos)
         index = len(self.samples)
         if index < 3 and pos >= self.track["duration_ms"]/1000*(.12, .50, .85)[index]:
             self.at = pos
             self.future = self.pool.submit(read_badge, self.track, pos)
 
     def close(self):
-        self.pool.shutdown(wait=True, cancel_futures=True)
+        self.pool.shutdown(wait=True)
+        self.finish()
         self.save()
 
 
