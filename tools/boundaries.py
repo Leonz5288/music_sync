@@ -64,14 +64,29 @@ def replay(audio, first, clock):
     fft_size = 1 << (size+len(region)).bit_length()
     dot = np.fft.irfft(np.fft.rfft(region, fft_size)*np.fft.rfft(ref, fft_size).conj())
     energy = np.cumsum(np.r_[0., region*region])
-    scores = dot[:len(region)-size+1]/np.sqrt(power*(energy[size:]-energy[:-size])+1e-24)
+    # FFT roundoff can dominate a zero-energy window. Exclude silence
+    # before ranking, then verify the winning lag directly in float64.
+    windows = energy[size:]-energy[:-size]
+    scores = np.zeros_like(windows)
+    valid = windows > max(1e-7, power*1e-6)
+    scores[valid] = dot[:len(windows)][valid]/np.sqrt(power*windows[valid])
     k = int(scores.argmax())
-    score = float(scores[k])
+    candidate = region[k:k+size]
+    norm = np.sqrt(power*(candidate@candidate))
+    score = float(np.clip((ref@candidate)/norm, -1., 1.)) if norm else 0.
     return (lo+k if score >= .98 else None), score
 
 
 def locate(audio, timeline, uri, frames):
     start, info = estimate(audio, timeline, uri, frames)
+    if info["method"] == "clock_only":
+        clock = info["clock_origin"]
+        # Playback may report a restart before the buffering silence ends.
+        for a, b in silence(audio[:clock+RATE], RATE//20):
+            if a <= clock < b < clock+RATE//2:
+                start = b
+                info["method"] = "restart_after_gap"
+                break
     if info["method"] != "onset":
         repeat, score = replay(audio, info["first_signal"], info["clock_origin"])
         info["prefix_correlation"] = score
