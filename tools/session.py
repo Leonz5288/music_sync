@@ -49,12 +49,13 @@ def capture(track, folder):
                 observations.append([round(elapsed, 3), state, current, pos, raw.stat().st_size//8])
                 if proc.poll() is not None or elapsed > ms/1000+25:
                     raise RuntimeError("Capture or playback timed out")
+                if elapsed < 12 and (current != uri or state != "playing" or pos > elapsed+1 or pos < last-1):
+                    last = 0.
+                    time.sleep(.25)
+                    continue
                 if current != uri or state != "playing" or pos < last-1:
-                    if last > ms/1000-3:
+                    if last > ms/1000-5 and elapsed >= ms/1000-1:
                         break
-                    if not last and elapsed < 12:
-                        time.sleep(.25)
-                        continue
                     owned = False
                     raise InterruptedPlayback("Unexpected pause, seek or track change")
                 if abs(duration-ms) > 1000:
@@ -66,8 +67,9 @@ def capture(track, folder):
             spotify("pause")
             owned = False
             time.sleep(1)
-            write_json(folder/"timeline.json", observations)
         finally:
+            if "observations" in locals():
+                write_json(folder/"timeline.json", observations)
             if proc.poll() is None:
                 proc.terminate()
             if owned:
