@@ -1,0 +1,94 @@
+"""Sample the desktop playback badge without delaying the audio clock."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import re
+import subprocess
+import unicodedata
+
+from music_sync.storage import write_json
+
+
+def normalize(value):
+    return "".join(c for c in unicodedata.normalize("NFKD", value.casefold()) if c.isalnum())
+
+
+def read_badge(track, position):
+    raw = subprocess.run(["state/playing-quality"], capture_output=True, timeout=10, check=True)
+    data = json.loads(raw.stdout)
+    if "error" in data:
+        return {"error": data["error"]}
+    lines = [line for line in data["lines"] if line["confidence"] >= .5]
+    bar = [line for line in lines if line["y"] < .16 and line["x"] < .25]
+    title = normalize(track["title"])
+    artists = [normalize(a) for a in track["artists"]]
+    if not any(normalize(l["text"]) == title for l in bar) or not any(
+        a and a in normalize(l["text"]) for l in bar for a in artists
+    ):
+        return {"error": "track_label_mismatch"}
+    clocks = [l["text"] for l in lines if l["y"] < .1 and .20 < l["x"] < .5
+              and re.fullmatch(r"\d+:\d\d", l["text"])]
+    if not any(abs(int(c.split(":")[0])*60+int(c[-2:])-position) <= 3 for c in clocks):
+        return {"error": "stale_position"}
+    tiers = {"lossless":"lossless", "veryhigh":"very_high", "high":"high",
+             "normal":"normal", "low":"low"}
+    badges = {tiers[normalize(l["text"])] for l in bar if l["y"] < .075
+              and normalize(l["text"]) in tiers and normalize(l["text"]) not in [title, *artists]}
+    if len(badges) != 1:
+        return {"error": "no_unique_badge"}
+    tier = badges.pop()
+    result = {"tier": tier, "source": "now_playing_badge"}
+    # Read bit depth only inside Playing quality, never the maximum capability.
+    headings = [l for l in lines if l["x"] > .58 and normalize(l["text"]) == "playingquality"]
+    for heading in headings:
+        nearby = [l["text"] for l in lines if abs(l["x"]-heading["x"]) < .07
+                  and 0 < heading["y"]-l["y"] < .09]
+        bits = {m[1] for text in nearby if (m := re.fullmatch(
+            r"Lossless\s*(16|24)[- ]?bit", text, re.I))}
+        if tier == "lossless" and len(bits) == 1:
+            result["displayed_bits"] = int(bits.pop())
+    return result
+
+
+def summarize(samples):
+    tiers = {s["tier"] for s in samples if "tier" in s}
+    if len(tiers) > 1:
+        return "mixed"
+    if len(samples) != 3 or any("tier" not in s for s in samples):
+        return "unverified"
+    return next(iter(tiers))
+
+
+class Monitor:
+    def __init__(self, track, folder):
+        self.track = track
+        self.path = folder/"playing-quality.json"
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.samples = []
+        self.future = None
+
+    def save(self):
+        write_json(self.path, dict(uri=self.track["spotify_uri"], quality=summarize(self.samples),
+                                   samples=self.samples))
+
+    def observe(self, pos):
+        # Invoked only while Apple Events reports the selected URI playing.
+        if self.future is not None:
+            if not self.future.done():
+                return
+            try:
+                evidence = self.future.result()
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                evidence = {"error": type(exc).__name__}
+            if not 0 < pos-self.at < 12:
+                evidence = {"error": "position_not_confirmed"}
+            self.samples.append(dict(position=self.at, **evidence))
+            self.future = None
+            self.save()
+        index = len(self.samples)
+        if index < 3 and pos >= self.track["duration_ms"]/1000*(.12, .50, .85)[index]:
+            self.at = pos
+            self.future = self.pool.submit(read_badge, self.track, pos)
+
+    def close(self):
+        self.pool.shutdown(wait=True, cancel_futures=True)
+        self.save()
