@@ -83,3 +83,8 @@
 ## Playback evidence fallback
 
 - Check URI, exact artist, both clocks and badge when a title cannot be matched. Retain playback-bar OCR for diagnosis and distinguish fallback observations in local reports.
+
+## Playback grades and library preview
+
+- Recompute five playback grades from recorded evidence, keeping stale clocks separate from verified Lossless.
+- Compare full-device FLAC candidates and list playlist references, local exports, conflicts and unmatched IDs in a read-only preview.

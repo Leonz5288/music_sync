@@ -162,3 +162,28 @@ With Spotify open on a track from the batch, run `python tools/play_quality.py s
 A reading normally uses the title, artist, current time and playback badge. If the title is missing or misread, the fallback requires the expected Spotify URI before and after the reading, an exact normalized artist label, one unambiguous elapsed time within 3 seconds, one total duration within 1 second and a unique badge beside the playback clock. Playback must advance. All three observations must still agree for a Lossless result. A title mismatch alone never initiates another recording.
 
 Each new attempt retains playback-bar OCR strings, language pass, bounding-box coordinates and confidence in playing-quality.json, including unsuccessful readings where text was available. Low-confidence text is retained only for diagnosis. No images are written. The local HTML report exposes these details under each observation and counts tracks that used fallback verification separately. The JSON report includes the same evidence. Keep these local reports private. Older measurements without the readings cannot be upgraded retroactively.
+
+### Five playback grades
+
+- `lossless_verified` requires three accepted Lossless observations.
+- `lossless_observed` requires three Lossless badges with at least one stale progress reading. A stale observation needs the same URI, title, artist, duration and a unique high-confidence badge at the clock baseline.
+- `mixed` indicates different detected playback tiers. `lossy` indicates an accepted lossy tier without a conflicting tier. `unverified` covers insufficient evidence.
+
+Use summary.qualities for all five counts. The legacy summary.lossless field counts verified tracks only. Reports recompute grades without changing the original observations. None of these labels authenticate the recording master.
+
+### Read-only merge preview
+
+Keep the current Spotify snapshot and device inventory together under a local state directory. Include Liked Songs when refreshing Spotify. Run the following from the project root after placing spotify-library.json in state/merge.
+
+```sh
+python -m music_sync --state-dir state/merge inventory /Volumes/WALKMAN/MUSIC
+python -m music_sync --state-dir state/merge index
+python tools/pcm_duplicates.py state/merge/device.json state/merge/pcm.json
+python tools/merge_preview.py state/merge state/dt10 state/dt11-20 state/haze20-recut
+```
+
+Review device.json errors and Spotify snapshot availability before interpreting the results. The preview retains every ordered entry, counts repeated IDs, and leaves unresolved items separate. tracks.csv lists candidate paths, conflicts, shared recording codes and verified local export paths. playlists.csv counts membership. duplicates.csv compares decoded PCM for FLAC pairs with matching header digests. Equal PCM can have different tags or artwork. Rebuild all inputs together after changing the library.
+
+The preview is an inventory, with no copying or deletion. An unmatched ID might still be on the device under different metadata. Ambiguous paths require review. An export match only establishes that a capture exists, regardless of its playback grade. Local reports and account metadata stay under ignored state/.
+
+The preview also lists multiple Spotify IDs pointing to one device file in shared-files.csv. filename-review.csv contains title-suffix and duration hints for files with incomplete tags. These hints remain unmatched until reviewed.
