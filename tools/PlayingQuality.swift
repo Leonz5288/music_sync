@@ -32,7 +32,8 @@ func emit(_ object: [String: Any]) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = false
-            request.recognitionLanguages = ["en-US"]
+            let supported = try request.supportedRecognitionLanguages()
+            request.recognitionLanguages = ["en-US", "ja-JP", "zh-Hans", "zh-Hant", "ko-KR"].filter(supported.contains)
             try VNImageRequestHandler(cgImage: image).perform([request])
             var lines = [[String:Any]]()
             for result in request.results ?? [] {

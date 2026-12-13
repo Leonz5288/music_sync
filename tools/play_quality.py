@@ -21,13 +21,27 @@ def read_badge(track, position):
     bar = [line for line in lines if line["y"] < .16 and line["x"] < .25]
     title = normalize(track["title"])
     artists = [normalize(a) for a in track["artists"]]
-    if not any(normalize(l["text"]) == title for l in bar) or not any(
+    def seconds(label):
+        minutes, rest = label.split(":")
+        return int(minutes)*60+int(rest)
+
+    duration_ok = any(l["y"] < .1 and .50 < l["x"] < .85 and
+                      re.fullmatch(r"\d+:\d\d", l["text"]) and
+                      abs(seconds(l["text"])-track["duration_ms"]/1000) <= 1
+                      for l in lines)
+    def title_matches(line):
+        label = normalize(line["text"])
+        return bool(label) and (label == title or (
+            duration_ok and len(label) >= 12 and title.startswith(label)
+            and line["text"].rstrip().endswith(("…", "..."))))
+
+    if not any(title_matches(l) for l in bar) or not any(
         a and a in normalize(l["text"]) for l in bar for a in artists
     ):
         return {"error": "track_label_mismatch"}
     clocks = [l["text"] for l in lines if l["y"] < .1 and .20 < l["x"] < .5
               and re.fullmatch(r"\d+:\d\d", l["text"])]
-    if not any(abs(int(c.split(":")[0])*60+int(c[-2:])-position) <= 3 for c in clocks):
+    if not any(abs(seconds(c)-position) <= 3 for c in clocks):
         return {"error": "stale_position"}
     tiers = {"lossless":"lossless", "veryhigh":"very_high", "high":"high",
              "normal":"normal", "low":"low"}
