@@ -88,3 +88,9 @@
 
 - Recompute five playback grades from recorded evidence, keeping stale clocks separate from verified Lossless.
 - Compare full-device FLAC candidates and list playlist references, local exports, conflicts and unmatched IDs in a read-only preview.
+
+## P2.1 and P2.2
+
+- Reconcile multilingual names, inferred tags, PCM duplicates, shared ISRC and previous recordings. Add local acoustic fingerprint evidence.
+- Build a linked genre / album artist / album view with portable relative playlists and an explicit verified copy command.
+- Freeze separate eight-hour recording plans and select one unfinished job at a time.

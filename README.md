@@ -187,3 +187,34 @@ Review device.json errors and Spotify snapshot availability before interpreting 
 The preview is an inventory, with no copying or deletion. An unmatched ID might still be on the device under different metadata. Ambiguous paths require review. An export match only establishes that a capture exists, regardless of its playback grade. Local reports and account metadata stay under ignored state/.
 
 The preview also lists multiple Spotify IDs pointing to one device file in shared-files.csv. filename-review.csv contains title-suffix and duration hints for files with incomplete tags. These hints remain unmatched until reviewed.
+
+## P2 · One library and workday recording plans
+
+Install the local planning dependencies with `python -m pip install -e '.[planning]'`. Complete the merge preview inventory and PCM steps first. Use a fresh output name so an active queue stays immutable. Choose only the final review exports of each earlier batch.
+
+```sh
+python tools/prepare.py state/merge state/library-v1 state/dt10 state/dt11-20 state/haze20-recut
+python tools/workday.py state/library-v1 --status
+```
+
+The plan uses OpenCC, curated artist aliases, conservative title and duration checks, ISRC and filename hints. Featured credits may be removed for comparison. Version text stays in the key. Matched device files are preferred and earlier checked captures fill gaps. Different IDs combine only with matching normalized artist, title, ISRC and durations within two seconds. Ambiguous matches, unreadable files and local-only Spotify entries need separate review. Three short acoustic fingerprint comparisons provide review evidence for locally available candidates only. Only PCM-equal copies from the inventory are collapsed on disk in the proposed layout. Preserve backups of alternate tags and artwork.
+
+- Library/Music links to existing files under genre, album artist and album. It depends on the mounted originals. Do not edit linked files. Rules in tools/layout.py use existing folder hints, genre tags, playlist membership and artist defaults. Unclassified marks uncertain genres.
+- Library/Playlists contains relative UTF-8 M3U8 references in original order for available tracks. Empty playlists and unavailable slots remain documented in entries.csv. Review recordings.csv for merged IDs, review.csv for exceptions, library.csv for physical paths and fingerprints.csv for candidate similarities.
+- chunks/schedule.csv lists jobs in first-occurrence order. The default budget is eight hours of source audio per job. Tracks stay whole. Retries and transitions add wall time without a fixed deadline. The final job can be shorter.
+
+### Start only one workday
+
+```sh
+python tools/workday.py state/library-v1
+```
+
+The command runs the first unfinished job under caffeinate. Append a number to select a particular job, for example `python tools/workday.py state/library-v1 2`. Re-running resumes by hash. If attempts are exhausted the job stays unfinished, so select another number to move ahead. Each job has its own STOP marker, progress.json, HTML and JSON reports. No recurring task is installed.
+
+After recording, regenerate a separate library with the original batch arguments plus completed chunk directories (for example state/library-v1/chunks/01). Only verified file exports from completed reports are imported. Do not run overlapping generations. Keep all original paths accessible. For portable copies, use a new empty destination name on the mounted card with adequate space.
+
+```sh
+python tools/materialize.py state/library-v1 /Volumes/CARD/MUSIC
+```
+
+Replace the example destination with the actual new folder. This explicit command copies audio, verifies SHA-256 and writes playlists last. It rejects an existing destination and never formats media. The linked Mac view itself cannot be copied as-is to a Walkman. Check the first-generation player's playlist compatibility before full deployment. Each eight-hour job retains about 11 GB of raw audio plus FLAC and retries on the volume containing chunks. A card used only for final deployment does not expand Mac working space.
