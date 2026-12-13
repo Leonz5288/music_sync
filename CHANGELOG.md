@@ -1,5 +1,7 @@
 # Changelog
 
+- Added batch comparison of FLAC duplicate candidates.
+
 - Added account export import for users without an OAuth app. Tracks lacking durations require manual review.
 
 ## P0 — Output inspection

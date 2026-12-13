@@ -21,6 +21,7 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="music-sync")
     parser.add_argument("--state-dir", default="state", help="Local metadata/token directory (default: state)")
     subcommands = parser.add_subparsers(dest="command")
+    subcommands.add_parser("verify-duplicates", help="Compare all FLAC duplicate candidates from audit.json")
     exported = subcommands.add_parser("import-playlists", help="Index Spotify Account Data playlist JSON")
     exported.add_argument("files", nargs="+")
     subcommands.add_parser("output-info", help="Inspect macOS default audio output")
@@ -72,6 +73,9 @@ def main(argv=None):
     if args.command in ("spotify-login", "spotify-sync") and not client_id:
         parser.error("--client-id or SPOTIFY_CLIENT_ID is required")
     try:
+        if args.command == "verify-duplicates":
+            from .audit import verify_duplicates
+            return int(verify_duplicates(args.state_dir))
         if args.command == "import-playlists":
             from .export import import_playlists
             index(args.state_dir, import_playlists(args.files, args.state_dir))

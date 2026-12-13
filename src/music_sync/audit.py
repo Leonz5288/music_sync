@@ -122,3 +122,23 @@ def audit(state, folder, full=False):
     write_json(path, report)
     print(path, report["verdicts"], len(errors), "errors")
     return bool(errors)
+
+
+def verify_duplicates(state):
+    from .output import compare
+
+    state = Path(state)
+    report = read_json(state / "audit.json", {})
+    if not report.get("completed"):
+        raise ValueError("Run audit first")
+    results = []
+    for group in report["duplicates"]:
+        for path in group[1:]:
+            pair = [group[0], path]
+            try:
+                results.append(dict(paths=pair, **compare(*pair)))
+            except (OSError, ValueError) as exc:
+                results.append(dict(paths=pair, equal=None, error=str(exc)))
+    write_json(state / "duplicates-verified.json", results)
+    print(Counter(r["equal"] for r in results))
+    return any(r["equal"] is None for r in results)
