@@ -4,7 +4,8 @@ import hashlib
 import numpy as np
 import soundfile as sf
 from mutagen.flac import FLAC
-from music_sync.storage import write_json
+from music_sync.storage import read_json, write_json
+from boundaries import locate, tail
 
 
 def digest(path):
@@ -15,11 +16,12 @@ def digest(path):
 def render(t, folder):
     y = np.memmap(folder/"audio.raw", dtype="<f4", mode="r").reshape(-1, 2)
     n = t["duration_ms"]*48
-    active = np.flatnonzero(np.max(abs(y[:48000*20]), axis=1) > 1e-7)
-    if not len(active):
-        raise ValueError("No audio onset")
-    start = int(active[0])
-    z = y[start:start+n]
+    start, boundary = locate(y, read_json(folder/"timeline.json"), t["spotify_uri"], n)
+    end, ending, flags = tail(y, start, n)
+    if boundary["method"] == "clock_only":
+        flags.append("uncertain_start")
+    z = y[start:end]
+    n = end-start
     if len(z) != n or not np.isfinite(z).all():
         raise ValueError(f"Invalid samples or short capture {len(z)}/{n}")
     peak = float(abs(z).max())
@@ -43,12 +45,10 @@ def render(t, folder):
             expected = z[i:i+48000]*gain
             if np.max(abs(audio.read(len(expected))-expected)) > 1.3e-7:
                 raise ValueError("PCM roundtrip mismatch")
-    flags = []
     if quiet[20:-20].any():
         flags.append("internal_silence")
-    if abs(z[-2400:]).max() > .01:
-        flags.append("active_tail")
     result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
+                  frames=n, boundary=boundary, ending=ending,
                   gain=gain, peak=peak, flags=flags, sha256=digest(path), quality="unverified")
     write_json(folder/"record.json", result)
     return result

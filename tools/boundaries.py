@@ -81,3 +81,22 @@ def locate(audio, timeline, uri, frames):
                 start = repeat
                 info["method"] = "matched_replay"
     return start, info
+
+
+def tail(audio, start, frames):
+    """Keep the final few milliseconds of capture clock drift before silence."""
+    expected = start+frames
+    if len(audio) < expected+RATE//5:
+        raise ValueError("Not enough post-roll to check ending")
+    post = audio[expected:expected+RATE//5]
+    gaps = silence(post, RATE//10)
+    extra = gaps[0][0] if gaps and gaps[0][0] <= RATE//50 else 0
+    end = expected+extra
+    after = float(np.max(abs(audio[end:end+RATE//10])))
+    last = float(np.max(abs(audio[end-480:end])))
+    flags = []
+    if after > .001:
+        flags.append("audio_after_cut")
+    if last > .01:
+        flags.append("active_tail")
+    return end, dict(extra_frames=extra, last_10ms_peak=last, post_peak=after), flags
