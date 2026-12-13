@@ -51,3 +51,8 @@
 - Added playlist and Liked Songs metadata snapshots.
 - Stored matching fields including Spotify IDs, ISRC when available, duration, and playlist ordering.
 - Explicitly excluded Spotify audio acquisition from the tool.
+
+## Unattended recording
+
+- Freeze a playlist slice and capture unique Spotify IDs with local playback supervision, retries and hash-based resume.
+- Preserve raw attempts, FLAC tags, timelines and review flags. Rebuild a relative M3U8 from completed items.

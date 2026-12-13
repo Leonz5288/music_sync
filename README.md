@@ -99,3 +99,21 @@ Review state/recordings/<id>/ before importing. Raw stereo float audio is retain
 ## Scope
 
 The original library-scan, library-build and quality-analyze commands remain experimental. They use separate schemas and technical quality folders. The older analyzer requires an external FFmpeg. Avoid running legacy builds on a player. Future deployment will use genre / album artist / album and relative playlist references. See [P0 decisions](docs/records/0004-p0.md).
+
+## Unattended playback batch on macOS
+
+Use a recent local playlist snapshot. Start the Spotify desktop client on this Mac, choose local playback and pause it. Use a dedicated listening session. Select Lossless and disable automatic fallback, normalization, EQ, crossfade, repeat and Automix for controlled comparisons. Playback is audible. First use may prompt for macOS Automation and Screen & System Audio Recording permissions. Run from the repository root with the virtual environment active.
+
+```sh
+mkdir -p state
+swiftc -parse-as-library tools/Capture.swift -o state/capture
+python tools/queue_plan.py state/live/spotify-library.json 'Sultry Haze' state/haze20 --limit 20
+caffeinate -i python -u tools/batch.py state/haze20 >>state/haze20/run.log 2>&1
+```
+
+The plan freezes the first N positions in snapshot order. The recording process uses local Apple Events, ScreenCaptureKit and Python. It needs the logged-in Spotify app, no model, API key or chat session. The batch takes over playback and leaves it paused on normal completion. Keep the lid open. Allow roughly 2 GB per hour plus retry space. The raw audio remains beside each FLAC for inspection.
+
+- Read run.log and progress.json for status. Create state/haze20/STOP to stop between tracks. Remove the marker and rerun only the last command to resume.
+- One lock protects local batch playback. A retry uses a new attempt directory. On restart each successful file is checked against its recorded SHA-256. The local review.m3u8 preserves order and repeats with relative references to a single export per Spotify ID. Failed items are omitted.
+- The worker checks the desktop track ID, timing and duration, pauses at the transition, and checks decoded FLAC samples against the gain-adjusted capture. Severe silence or short files fail. Unexpected playback changes during a track stop the batch. Inspect flags for internal silence and active tails.
+- The onset estimate uses the first nonzero signal above a small threshold. Intentional leading silence, automatic transitions and playback glitches can shift boundaries. Catalogue length and a matching hash alone cannot prove musical completeness. Source codec, Lossless badge and cache state remain unverified. This review folder is local and is never automatically copied to the Walkman.
