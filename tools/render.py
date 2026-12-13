@@ -13,7 +13,8 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def render(t, folder):
+def render(t, folder, output=None):
+    output = output or folder
     y = np.memmap(folder/"audio.raw", dtype="<f4", mode="r").reshape(-1, 2)
     n = t["duration_ms"]*48
     start, boundary = locate(y, read_json(folder/"timeline.json"), t["spotify_uri"], n)
@@ -30,7 +31,7 @@ def render(t, folder):
     if peak < .001 or quiet.mean() > .15:
         raise ValueError("Silent or excessive gaps")
     gain = min(1., .99999/peak)
-    path = folder/"review.flac"
+    path = output/"review.flac"
     sf.write(path, z*gain, 48000, subtype="PCM_24")
     f = FLAC(path)
     f["title"], f["artist"], f["album"] = t["title"], t["artists"], t["album"]
@@ -50,5 +51,5 @@ def render(t, folder):
     result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
                   frames=n, boundary=boundary, ending=ending,
                   gain=gain, peak=peak, flags=flags, sha256=digest(path), quality="unverified")
-    write_json(folder/"record.json", result)
+    write_json(output/"record.json", result)
     return result
