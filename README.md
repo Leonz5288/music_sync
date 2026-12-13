@@ -116,4 +116,14 @@ The plan freezes the first N positions in snapshot order. The recording process 
 - Read run.log and progress.json for status. Create state/haze20/STOP to stop between tracks. Remove the marker and rerun only the last command to resume.
 - One lock protects local batch playback. A retry uses a new attempt directory. On restart each successful file is checked against its recorded SHA-256. The local review.m3u8 preserves order and repeats with relative references to a single export per Spotify ID. Failed items are omitted.
 - The worker checks the desktop track ID, timing and duration, pauses at the transition, and checks decoded FLAC samples against the gain-adjusted capture. Severe silence or short files fail. Unexpected playback changes during a track stop the batch. Inspect flags for internal silence and active tails.
-- The onset estimate uses the first nonzero signal above a small threshold. Intentional leading silence, automatic transitions and playback glitches can shift boundaries. Catalogue length and a matching hash alone cannot prove musical completeness. Source codec, Lossless badge and cache state remain unverified. This review folder is local and is never automatically copied to the Walkman.
+- Batch exports use the playback clock, gaps and prefix correlation to identify restarts. The older single-track command still uses the first signal above a small threshold. Intentional leading silence, automatic transitions and playback glitches can shift boundaries. Catalogue length and a matching hash alone cannot prove musical completeness. Source codec, Lossless badge and cache state remain unverified. This review folder is local and is never automatically copied to the Walkman.
+
+### Recut a completed job offline
+
+```sh
+python tools/recut.py state/haze20 state/haze20-recut
+```
+
+Use the original job with plan.json, progress.json, audio.raw and timeline.json for every selected recording. Choose a fresh output directory. This command runs without Spotify, network access, AI or playback. It preserves the original attempts. The new review.m3u8 references numbered folders, and progress.json reports the time shift, original path and SHA-256 for each export. Re-running batch.py resumes existing files without recutting them.
+
+The median of captured frame count minus player position estimates the start. The worker ignores startup and transition observations. Very short tracks and unstable clocks can fail for lack of timing evidence. A delayed start needs a nearby gap or matching prefix to avoid an uncertain_start flag. A repeated beat alone cannot trigger trimming. The renderer inspects 200 ms beyond the predicted end and keeps up to 20 ms of extra audio before digital silence. Check active_tail and audio_after_cut by listening. A clean report cannot rule out dropouts or a different master.

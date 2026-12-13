@@ -56,3 +56,7 @@
 
 - Freeze a playlist slice and capture unique Spotify IDs with local playback supervision, retries and hash-based resume.
 - Preserve raw attempts, FLAC tags, timelines and review flags. Rebuild a relative M3U8 from completed items.
+
+## Playback boundaries
+
+- Estimate restarts from the capture timeline, silent gaps and repeated audio. Check post-roll and retain short tails before silence. Rebuild existing jobs offline into separate review folders.
