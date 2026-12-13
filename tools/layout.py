@@ -22,21 +22,25 @@ GENRES = {
     "Pop": "pop|流行",
 }
 DEFAULTS = {
-    "Pop": "Jay Chou|Taylor Swift|Britney Spears|Ed Sheeran|Carly Rae Jepsen|Adele|Aimer|YOASOBI|Ronghao Li|Mariya Takeuchi|Anri|Kenshi Yonezu|Fujii Kaze|Christina Aguilera|JJ Lin|Michael Jackson|Allie X|Naoko Gushima|Katy Perry|Maroon 5|Westlife|Lefty Hand Cream|Leo Ieiri|Ella Henderson|yama",
-    "Rock": "Glass Animals|Green Day|Low Roar|Bon Jovi|Jon Bon Jovi|Led Zeppelin|Linkin Park|Muse|Da Da Yue Dui|ONE OK ROCK|Beyond|ZUTOMAYO|Yorushika|Fine乐团|Coldplay|Oasis|John Mayer|Imagine Dragons|Kinoko Teikoku|新裤子乐队|汪峰",
+    "Pop": "Miyuna|Vaundy|Ryokuoushoku Shakai|Hikaru Utada|Leehom Wang|eill|Ikimonogakari|milet|Rainych|Ayase|A-Mei Chang|Jay Chou|Taylor Swift|Britney Spears|Ed Sheeran|Carly Rae Jepsen|Adele|Aimer|YOASOBI|Ronghao Li|Mariya Takeuchi|Anri|Kenshi Yonezu|Fujii Kaze|Christina Aguilera|JJ Lin|Michael Jackson|Allie X|Naoko Gushima|Katy Perry|Maroon 5|Westlife|Lefty Hand Cream|Leo Ieiri|Ella Henderson|yama",
+    "Rock": "Hozier|COIN|Twenty One Pilots|Portugal. The Man|Balu Brigada|Crumb|Local Natives|Eagles|Wang Feng|Tame Impala|The Marías|King Gnu|Tokyo Incidents|Glass Animals|Green Day|Low Roar|Bon Jovi|Jon Bon Jovi|Led Zeppelin|Linkin Park|Muse|Da Da Yue Dui|ONE OK ROCK|Beyond|ZUTOMAYO|Yorushika|Fine乐团|Coldplay|Oasis|John Mayer|Imagine Dragons|Kinoko Teikoku|新裤子乐队|汪峰",
     "Country": "Kacey Musgraves",
-    "Electronic": "Anyma|Amelie Lens|Gorgon City|Max Styler|Adam Beyer|KID FRANCESCOLI",
-    "Hip-Hop": "Migos|2Pac",
-    "R&B": "David Tao|Khalil Fong|Honne|Bruno Mars|Haruy|MALIYA|Ariana Grande|haruno",
+    "Electronic": "CHVRCHES|Tokimeki Records|Solar Fields|Anyma|Amelie Lens|Gorgon City|Max Styler|Adam Beyer|KID FRANCESCOLI",
+    "Hip-Hop": "Cardi B|Drake|Wiz Khalifa|Migos|2Pac",
+    "R&B": "Friday Night Plans|Justin Timberlake|Surfaces|David Tao|Khalil Fong|Honne|Bruno Mars|Haruy|MALIYA|Ariana Grande|haruno",
 }
 BY_ARTIST = {artist(a):g for g, names in DEFAULTS.items() for a in names.split("|")}
 
 
 def genre(m):
-    if "/JOJO/" in m["path"]:
+    if "/Spotify/Techno/" in m["path"] or "Techno" in m.get("memberships", []):
+        return "Electronic"
+    if "/JOJO/" in m["path"] or "Death Stranding: Timefall (Official Playlist)" in m.get("memberships", []):
         return "Soundtrack"
+    if "Bernstein" in m["artist"]:
+        return "Classical"
     if "/DSD music/" in m["path"] and re.search(
-            "巴赫|萧邦|贝多芬|李斯特|柴可夫|舒伯特|Chopin|Bernstein|Rubinstein", m["path"]):
+            "巴赫|萧邦|贝多芬|李斯特|柴可夫|舒伯特|Chopin|Bernstein|Rubinstein", unicodedata.normalize("NFKC", m["path"])):
         return "Classical"
     for name, tokens in GENRES.items():
         if re.search(tokens, key(m.get("genre"))):
@@ -56,6 +60,14 @@ def layout(state, folder):
     media = state["media"]
     selected = {p for p,m in media.items() if "sha256" not in m}
     selected.update(g["source"] for g in state["groups"] if g["source"])
+    memberships = defaultdict(set)
+    for playlist in state["playlists"]:
+        for tid in playlist["ids"]:
+            memberships[tid].add(playlist["name"])
+    for group in state["groups"]:
+        if group["source"]:
+            media[group["source"]]["memberships"] = sorted(set().union(
+                *(memberships[k] for k in group["ids"])))
     names = defaultdict(Counter)
     album_genre = defaultdict(Counter)
     votes = defaultdict(Counter)
@@ -77,6 +89,8 @@ def layout(state, folder):
         category = choices.most_common(1)[0][0] if choices else BY_ARTIST.get(who)
         if not category and votes[who]:
             category = votes[who].most_common(1)[0][0]
+        if not category:
+            category = BY_ARTIST.get(artist(label.split(", ")[0]))
         if not category:
             category = "Unclassified"
         prefix = Path("Music")/category/component(label)/component(m["album"])

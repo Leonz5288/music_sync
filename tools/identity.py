@@ -47,7 +47,11 @@ def local(row):
     album = row.get("album") or folder
     performer = row.get("artist") or ""
     if not performer:
-        if " - " in stem:
+        if folder == "汪峰" and "+-+" in stem:
+            performer, stem = "汪峰", stem.split("+-+", 1)[1]
+        elif folder.startswith("舒曼，贝多芬"):
+            performer = "Schumann & Beethoven"
+        elif " - " in stem:
             performer, stem = stem.split(" - ", 1)
         elif stem.startswith("[") and "]" in stem:
             performer, stem = stem[1:].split("]", 1)
