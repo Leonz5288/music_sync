@@ -49,3 +49,35 @@ def estimate(audio, timeline, uri, frames):
         start = min(ends, key=lambda x: abs(x-clock))
         return min(start, clock+RATE//10), dict(info, method="restart_after_gap")
     return clock, dict(info, method="clock_only")
+
+
+def replay(audio, first, clock):
+    """Require a matching prefix close to the independently observed restart."""
+    radius = RATE//6
+    size = min(RATE//4, (clock-first)//2)
+    lo = max(first+size, clock-radius)
+    ref = audio[first:first+size].astype(float).mean(1)
+    region = audio[lo:clock+radius+size].astype(float).mean(1)
+    power = ref@ref
+    if power < 1e-7 or len(region) <= size:
+        return None, 0.
+    fft_size = 1 << (size+len(region)).bit_length()
+    dot = np.fft.irfft(np.fft.rfft(region, fft_size)*np.fft.rfft(ref, fft_size).conj())
+    energy = np.cumsum(np.r_[0., region*region])
+    scores = dot[:len(region)-size+1]/np.sqrt(power*(energy[size:]-energy[:-size])+1e-24)
+    k = int(scores.argmax())
+    score = float(scores[k])
+    return (lo+k if score >= .98 else None), score
+
+
+def locate(audio, timeline, uri, frames):
+    start, info = estimate(audio, timeline, uri, frames)
+    if info["method"] != "onset":
+        repeat, score = replay(audio, info["first_signal"], info["clock_origin"])
+        info["prefix_correlation"] = score
+        if repeat is not None:
+            info["replay_frame"] = repeat
+            if info["method"] == "clock_only":
+                start = repeat
+                info["method"] = "matched_replay"
+    return start, info
