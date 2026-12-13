@@ -8,14 +8,14 @@ from urllib.parse import quote
 import soundfile as sf
 from mutagen.flac import FLAC
 from music_sync.storage import read_json, write_json
-from play_quality import summarize
+from play_quality import GRADES, reading, summarize
 from render import digest
 
 
 def details(folder, t, item, verify):
     uri = t["spotify_uri"]
     samples = item.get("quality_samples", []) if item.get("uri") == uri else []
-    row = dict(uri=uri, title=t["title"], artists=t["artists"], quality=summarize(samples),
+    row = dict(uri=uri, title=t["title"], artists=t["artists"], quality=summarize(samples, uri),
                samples=samples, flags=list(item.get("flags", [])), mode=item.get("mode", "—"),
                attempt=item.get("attempt"), status=item.get("status", "pending"),
                reason=item.get("error", ""), duration_ms=t["duration_ms"])
@@ -103,11 +103,11 @@ def generate(folder, plan, results, verify=True):
     order = playlist.exists() and playlist.read_text().splitlines() == ["#EXTM3U", *expected]
     counts = Counter(row["quality"] for row in rows)
     summary = dict(entries=len(entries), unique=len(rows), exported=sum(
-        row["status"] == "exported" for row in rows), lossless=counts["lossless"],
-        lossless_fallback=sum(row["quality"] == "lossless" and any(
+        row["status"] == "exported" for row in rows), lossless=counts["lossless_verified"],
+        lossless_fallback=sum(row["quality"] == "lossless_verified" and any(
             sample.get("verification") == "fallback" for sample in row["samples"]) for row in rows),
         unverified=counts["unverified"], flagged=sum(bool(row["flags"]) for row in rows),
-        qualities=dict(counts), statuses=dict(Counter(r["status"] for r in rows)),
+        qualities={k: counts[k] for k in GRADES}, statuses=dict(Counter(r["status"] for r in rows)),
         integrity=dict(Counter(r["integrity"] for r in rows if "integrity" in r)),
         playlist_order="ok" if order else "mismatch")
     report = dict(playlist=plan["playlist"], summary=summary, tracks=rows)

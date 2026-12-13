@@ -53,7 +53,7 @@ def render(t, folder, output=None, *, pending=False):
     samples = evidence.get("samples", []) if evidence.get("uri") == t["spotify_uri"] else []
     result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
                   frames=n, boundary=boundary, ending=ending,
-                  gain=gain, peak=peak, flags=flags, sha256=digest(path), quality=summarize(samples),
+                  gain=gain, peak=peak, flags=flags, sha256=digest(path), quality=summarize(samples, t["spotify_uri"]),
                   quality_samples=samples)
     if pending:
         result["decision"] = "pending"

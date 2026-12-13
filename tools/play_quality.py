@@ -102,13 +102,38 @@ def classify(track, position, lines, bar, diagnose):
     return result
 
 
-def summarize(samples):
-    tiers = {s["tier"] for s in samples if "tier" in s}
+GRADES = ("lossless_verified", "lossless_observed", "mixed", "lossy", "unverified")
+
+
+def reading(sample, uri):
+    """Separate a validated badge from a visible badge on a stale clock."""
+    if sample.get("observed_uri", uri) != uri:
+        return None, False
+    if not sample.get("error"):
+        return sample.get("tier"), False
+    checks = sample.get("checks", {})
+    if (sample["error"] != "stale_position" or sample.get("observed_uri") != uri
+            or not all(checks.get(k) for k in ("title", "artist", "duration"))):
+        return None, False
+    lines = [l for l in sample.get("ocr", []) if l["confidence"] >= .5]
+    clocks = [l["y"] for l in lines if .2 < l["x"] < .5 and l["y"] < .1
+              and l["text"] in sample.get("observed_clocks", [])]
+    labels = {normalize(l["text"]) for l in lines if l["x"] < .25
+              and any(abs(l["y"]-y) < .015 for y in clocks)}
+    badges = labels & {"lossless", "veryhigh", "high", "normal", "low"}
+    return ("lossless", True) if badges == {"lossless"} else (None, False)
+
+
+def summarize(samples, uri):
+    readings = [reading(s, uri) for s in samples]
+    tiers = {tier for tier, stale in readings if tier}
     if len(tiers) > 1:
         return "mixed"
-    if len(samples) != 3 or any("tier" not in s for s in samples):
-        return "unverified"
-    return next(iter(tiers))
+    if tiers & {"low", "normal", "high", "very_high"}:
+        return "lossy"
+    if len(readings) == 3 and all(t == "lossless" for t, _ in readings):
+        return "lossless_observed" if any(stale for _, stale in readings) else "lossless_verified"
+    return "unverified"
 
 
 class Monitor:
@@ -120,7 +145,7 @@ class Monitor:
         self.future = None
 
     def save(self):
-        write_json(self.path, dict(uri=self.track["spotify_uri"], quality=summarize(self.samples),
+        write_json(self.path, dict(uri=self.track["spotify_uri"], quality=summarize(self.samples, self.track["spotify_uri"]),
                                    samples=self.samples))
 
     def finish(self, pos=None, uri=None):
