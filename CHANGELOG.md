@@ -1,5 +1,10 @@
 # Changelog
 
+## P0 — Device inventory
+
+- Use a Python 3.14 environment. Run `music-sync inventory [MUSIC-directory]` to index readable tags and file sizes in state/device.json. Unreadable files appear in errors. Exit 1 signals a partial inventory.
+- Device headers are cached by path, size and modification time. A FLAC STREAMINFO MD5 is a duplicate hint until verified by decoding.
+
 ## Unreleased — quality provenance-risk analysis
 
 - Added FFT-based high-frequency and effective-bit-depth inspection.

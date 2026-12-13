@@ -7,6 +7,7 @@ import os
 import sys
 
 from .library import LibraryError, build_from_state, scan_to_state
+from .inventory import inventory
 from .quality import QualityAnalysisError, analyse_to_report
 from .spotify import DEFAULT_SCOPES, SpotifyError, login, sync_catalogue
 
@@ -19,6 +20,8 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="music-sync")
     parser.add_argument("--state-dir", default="state", help="Local metadata/token directory (default: state)")
     subcommands = parser.add_subparsers(dest="command")
+    device = subcommands.add_parser("inventory", help="Read device tags without copying audio")
+    device.add_argument("root", nargs="?", default="/Volumes/WALKMAN/MUSIC")
 
     sign_in = subcommands.add_parser("spotify-login", help="Authorize Spotify metadata access with OAuth PKCE")
     sign_in.add_argument("--client-id", help="Spotify application client ID; defaults to SPOTIFY_CLIENT_ID")
@@ -57,6 +60,8 @@ def main(argv=None):
     if args.command in ("spotify-login", "spotify-sync") and not client_id:
         parser.error("--client-id or SPOTIFY_CLIENT_ID is required")
     try:
+        if args.command == "inventory":
+            return int(inventory(args.root, args.state_dir))
         if args.command == "spotify-login":
             login(client_id, args.redirect_uri, args.state_dir, DEFAULT_SCOPES)
             print("Spotify metadata access saved in {0}.".format(os.path.abspath(args.state_dir)))
@@ -99,7 +104,7 @@ def main(argv=None):
             print("Analyzed {0} tracks ({1} errors) at {2}.".format(len(report["tracks"]), len(report["errors"]), os.path.abspath(path)))
             print("Verdicts: {0}".format(", ".join("{0}={1}".format(name, count) for name, count in sorted(verdicts.items())) or "none"))
             return 0
-    except (SpotifyError, LibraryError, QualityAnalysisError) as error:
+    except (SpotifyError, LibraryError, QualityAnalysisError, OSError, ValueError) as error:
         print("Error: {0}".format(error), file=sys.stderr)
         return 1
     return 2
