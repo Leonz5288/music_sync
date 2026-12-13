@@ -1,105 +1,74 @@
 # music-sync
 
-`music-sync` is a local-first bridge between a Spotify **metadata catalogue** and an owned offline music library. It does not download, decrypt, or export Spotify audio.
+Read-only music inventory, FLAC screening and Spotify playlist reconciliation for a Mac and a first-generation Sony Walkman. P0 writes reports on the Mac. It does not acquire Spotify audio, change playback, or deploy to a player.
 
-The first feature is a Spotify OAuth PKCE sync that saves a reproducible local snapshot of the playlists and tracks you maintain in Spotify. Later commits add a canonical local library, duplicate handling, quality classification, and playlist reference views.
+## Environment
 
-## Install for development
+Run from the repository root. Python 3.14 and libsndfile via the SoundFile wheel handle the main workflow.
 
 ```sh
-cd ~/code/music_sync
 python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
+python -m pip check
 ```
 
-Use Python 3.14 in the project environment. Local commands work without a Spotify client ID.
+Use a separate local state directory for each device, account and playlist selection. Place global options before the command, e.g. `music-sync --state-dir state/player inventory`. Keep state on the Mac. All examples default to the Git-ignored state/ directory. Do not commit account data or token files.
 
-## Spotify setup and sync
+## Inspect a connected Walkman
 
-1. Create a personal app in the Spotify Developer Dashboard.
-2. Register `http://127.0.0.1:8765/callback` as its Redirect URI.
-3. Export only the app's **Client ID**; do not put secrets or tokens in Git.
+```sh
+music-sync inventory /Volumes/WALKMAN/MUSIC
+music-sync audit --folder 'FLAC music/Spotify'
+music-sync verify-duplicates
+music-sync output-info
+```
+
+- Inventory reads supported headers into `device.json`. Inspect errors even when most tracks succeed. A partial scan exits 1. To force a fresh scan use a new state directory. The cache relies on path, size and modification time.
+- Audit screens the specified FLAC subtree at 15%, 50% and 85%. Use `--folder .` for the entire index. Review frequency edges, weak ultrasonic energy and 16-bit padding in `audit.json`. Music production choices can also cause these flags. No flag proves nothing about original encoding. Re-run interrupted work with the same arguments to reuse completed checkpoints.
+- `music-sync audit --full` decodes all selected FLAC frames and checks available STREAMINFO MD5 values in `audit-full.json`. This can take a long time over USB. Keep the player connected until finished.
+- Duplicate verification reads candidates from the last completed quick audit and writes `duplicates-verified.json`. Equal samples may still have different artwork or tags. No automatic deletion.
+- `music-sync compare first.flac second.wav` compares integer PCM sample by sample with no alignment, gain adjustment or resampling. Unequal lengths alone do not establish different masters. Exit 1 indicates differences or an error.
+- Output inspection reports the macOS default device and rate. It cannot establish the Spotify stream format, actual routing or bit-perfect playback.
+
+## Choose one Spotify input
+
+### Spotify account export
+
+Request Account Data from [Spotify privacy settings](https://www.spotify.com/account/privacy/). Unzip locally under state/export/ and supply the playlist JSON files together.
+
+```sh
+music-sync import-playlists state/export/Playlist*.json
+```
+
+The importer expects playlists containing name and items, with trackName, artistName, albumName and trackUri or trackUrl under track. Non-track entries are counted and skipped. Exported playlist identity uses name and occurrence, so renaming can change it. Missing durations put title/artist candidates into review. Re-export for updates.
+
+### Live read-only OAuth
+
+Register a Web API app in the [Spotify dashboard](https://developer.spotify.com/dashboard) with redirect URI `http://127.0.0.1:8765/callback`. Use the public Client ID. PKCE requires no client secret. The ChatGPT connection does not supply this local app's tokens.
 
 ```sh
 export SPOTIFY_CLIENT_ID='your-client-id'
-music-sync --state-dir state spotify-login
-music-sync --state-dir state spotify-sync --liked-songs
+music-sync spotify-login
+music-sync spotify-sync --liked-songs
 ```
 
-To sync only specific playlists, repeat `--playlist` with each Spotify playlist ID:
+Use the same flags on subsequent runs. Repeat `--playlist ID` to limit selection. Each run represents only that selection. Unchanged playlist versions are reused within a login. Liked Songs are fetched anew when requested. Use `--refresh` for a fresh read. Failed playlist requests are recorded under unavailable_playlists in spotify-library.json and exit 1. Cached entries from this session can be marked stale. A missing playlist can also indicate lost access. Never infer audio deletion from a snapshot difference.
+
+### Existing local snapshot
 
 ```sh
-music-sync --state-dir state spotify-sync \
-  --playlist 37i9dQZF1DXcBWIGoYBM5M \
-  --playlist 37i9dQZF1DWXRqgorJj26U
+music-sync index --snapshot state/connector.json
 ```
 
-The resulting `state/spotify-library.json` contains the Spotify ID, ISRC when Spotify supplies it, artist/title/album, duration, ordering, and playlist snapshot version. `state/spotify-token.json` is written with mode `0600`; keep the whole `state/` directory untracked.
+This example requires an existing snapshot. Supply JSON with a playlists array. Each playlist has spotify_id, name and ordered tracks. Each track has spotify_id, title, artists (array), album, duration_ms and optional isrc. After refreshing the inventory, repeat index with the corresponding snapshot. The default is spotify-library.json.
 
-Spotify currently permits playlist-item reads only for playlists that you own or collaborate on. A followed playlist may appear in the listing but be reported under `unavailable_playlists`; make a personal copy if you want it in the offline workflow.
+## Read results
 
-## Planned commands
+Import, index and live sync replace the current view in catalogue.db, retaining membership change history. The database preserves ordered and repeated occurrences, grouping by Spotify ID. Unidentified entries stay separate. Shared ISRC values across different IDs are review candidates. See matching.json for changes, matches, conflicts and shared_isrc. Without device.json the matches array is empty.
 
-## Canonical offline-library view
+A unique candidate requires matching normalized title, lead artist and duration within two seconds. Conflicting valid ISRC values block automatic matches. Multiple candidates and timing conflicts need review. Missing means no candidate among readable tags. A filename-only match is insufficient.
 
-The original library is scanned but never renamed, moved, or deleted. Build a new canonical view from it instead:
+## Scope
 
-```sh
-music-sync --state-dir state library-scan --library-root '/path/to/current offline library'
-music-sync --state-dir state library-build --output-root managed-library
-```
-
-`managed-library/` must not already exist. This is deliberate: a generated view is never silently overwritten.
-
-The output has two layers:
-
-```text
-managed-library/
-  library/
-    lossless-hires/
-    lossless-cd/
-    lossless-unknown/
-    lossy/
-  playlists/
-    Your Spotify Playlist -- abc12345/
-      0001 - Song -- canonical-id.flac -> ../../library/...
-  catalogue.json
-  spotify-match-report.json
-```
-
-Each recording gets one canonical file when there is a strong identity: identical file hash, MusicBrainz Recording ID, or ISRC. Normalized artist/title/duration is deliberately **not** auto-merged; it is reported as a possible duplicate because radio edits and alternate masters can share those fields. The current technical-quality tie-breaker prefers lossless, then sample rate, bit depth, and bitrate. Other files in the same group are recorded in `catalogue.json`; they are not deleted.
-
-Canonical files use hardlinks by default, so the generated source view does not duplicate disk blocks when it is on the same filesystem as the original library. If the source is on another volume, explicitly use `--materialize copy`; the original remains untouched. Spotify playlist folders contain relative symbolic links and may therefore reference the same canonical song from any number of playlists.
-
-`lossless-hires` is only a container/specification classification at this stage, not proof that a source is native Hi-Res. The following analysis module adds a separate provenance-risk assessment.
-
-## False-lossless and Hi-Res analysis
-
-The quality analyser inspects decoded audio with multiple FFT windows and, for 24-bit-or-higher material, checks whether the lower 16-bit plane is effectively empty. It can identify evidence consistent with CD-quality upsampling or a lossy source stored in a lossless container. It cannot prove that a file is a native studio master; purchase provenance or a trusted reference comparison is required for that.
-
-It needs `ffmpeg` on `PATH` in addition to the Python dependencies. On macOS, install it separately with your preferred package manager, for example `brew install ffmpeg`.
-
-```sh
-music-sync --state-dir state quality-analyze
-music-sync --state-dir state library-build \
-  --quality-report state/quality-report.json \
-  --output-root managed-library
-```
-
-The report has four conservative results:
-
-- `likely-upsampled-from-16bit`: high-resolution container has almost no content above the CD range and appears bit-padded from 16-bit samples.
-- `possible-upsample`: unusually little content above the CD range, but precision evidence is insufficient.
-- `possible-lossy-source`: a lossless container has an unusually low upper-frequency band; this is a warning, not proof.
-- `no-obvious-upscale`: no simple contradiction was found; this is not proof of native provenance.
-
-When supplied to `library-build`, the two stronger contradiction types are placed in `suspect-upsampled/` or `suspect-lossy-source/` rather than a Hi-Res folder. `possible-upsample` remains in its technical-format folder and is visible in `catalogue.json` for review.
-
-## Planned command
-
-- `quality-analyze`: flag likely fake lossless and upsampled Hi-Res files without claiming to prove provenance.
-
-## Safety model
-
-The original offline library remains untouched. The managed canonical library and playlist views are generated separately. Any future removal action will require an explicit command and a dry-run report.
+The original library-scan, library-build and quality-analyze commands remain experimental. They use separate schemas and technical quality folders. The older analyzer requires an external FFmpeg. Avoid running legacy builds on a player. Future deployment will use genre / album artist / album and relative playlist references. See [P0 decisions](docs/records/0004-p0.md).
