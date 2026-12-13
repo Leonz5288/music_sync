@@ -1,5 +1,10 @@
 # Changelog
 
+## P0 — FLAC audit
+
+- Added `music-sync audit` for FLAC music/Spotify. Three 16,384-frame windows preserve channels and sample rate. Flag a drop over 35 dB around selected edges, 24-bit samples aligned to 16-bit precision, or weak ultrasonic energy. Silence and short files need review. These heuristics cannot authenticate a master.
+- `--full` also checks decoded sample counts and available FLAC MD5s. Separate local reports checkpoint every 50 files.
+
 ## P0 — Device inventory
 
 - Use a Python 3.14 environment. Run `music-sync inventory [MUSIC-directory]` to index readable tags and file sizes in state/device.json. Unreadable files appear in errors. Exit 1 signals a partial inventory.

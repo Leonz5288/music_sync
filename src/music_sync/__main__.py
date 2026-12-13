@@ -22,6 +22,9 @@ def build_parser():
     subcommands = parser.add_subparsers(dest="command")
     device = subcommands.add_parser("inventory", help="Read device tags without copying audio")
     device.add_argument("root", nargs="?", default="/Volumes/WALKMAN/MUSIC")
+    audit_cmd = subcommands.add_parser("audit", help="Screen FLAC files in the current inventory")
+    audit_cmd.add_argument("--folder", default="FLAC music/Spotify")
+    audit_cmd.add_argument("--full", action="store_true", help="Also decode all frames and verify available MD5 values")
 
     sign_in = subcommands.add_parser("spotify-login", help="Authorize Spotify metadata access with OAuth PKCE")
     sign_in.add_argument("--client-id", help="Spotify application client ID; defaults to SPOTIFY_CLIENT_ID")
@@ -62,6 +65,9 @@ def main(argv=None):
     try:
         if args.command == "inventory":
             return int(inventory(args.root, args.state_dir))
+        if args.command == "audit":
+            from .audit import audit
+            return int(audit(args.state_dir, args.folder, args.full))
         if args.command == "spotify-login":
             login(client_id, args.redirect_uri, args.state_dir, DEFAULT_SCOPES)
             print("Spotify metadata access saved in {0}.".format(os.path.abspath(args.state_dir)))
