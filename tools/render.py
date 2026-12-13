@@ -14,7 +14,7 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def render(t, folder, output=None):
+def render(t, folder, output=None, *, pending=False):
     output = output or folder
     y = np.memmap(folder/"audio.raw", dtype="<f4", mode="r").reshape(-1, 2)
     n = t["duration_ms"]*48
@@ -51,5 +51,7 @@ def render(t, folder, output=None):
     result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
                   frames=n, boundary=boundary, ending=ending,
                   gain=gain, peak=peak, flags=flags, sha256=digest(path), quality="unverified")
+    if pending:
+        result["decision"] = "pending"
     write_json(output/"record.json", result)
     return result
