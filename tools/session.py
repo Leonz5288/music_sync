@@ -5,6 +5,7 @@ import time
 
 from music_sync.storage import write_json
 from record import spotify
+from play_quality import Monitor
 from continuity import check_progress, Discontinuity
 
 
@@ -33,6 +34,7 @@ def capture(track, folder):
         ["state/capture", str(raw), str(ms//1000+55)], stdout=log, stderr=log
     ) as proc:
         owned = False
+        monitor = Monitor(track, folder)
         try:
             deadline = time.monotonic()+20
             while "ready" not in (folder/"capture.log").read_text():
@@ -75,6 +77,7 @@ def capture(track, folder):
                     check_progress(observations[-2], observations[-1], ms/1000)
                 if pos > elapsed+3:
                     raise Discontinuity("Playback skipped forward")
+                monitor.observe(pos)
                 last = pos
                 time.sleep(.3 if ms/1000-pos < 4 else 1.5)
             spotify("pause")
@@ -87,3 +90,4 @@ def capture(track, folder):
                 proc.terminate()
             if owned:
                 spotify("pause")
+            monitor.close()

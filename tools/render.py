@@ -7,6 +7,7 @@ from mutagen.flac import FLAC
 from music_sync.storage import read_json, write_json
 from boundaries import locate, tail
 from continuity import suspicious_regions
+from play_quality import summarize
 
 
 def digest(path):
@@ -48,9 +49,12 @@ def render(t, folder, output=None, *, pending=False):
             if np.max(abs(audio.read(len(expected))-expected)) > 1.3e-7:
                 raise ValueError("PCM roundtrip mismatch")
     flags.extend(suspicious_regions(z))
+    evidence = read_json(folder/"playing-quality.json", {})
+    samples = evidence.get("samples", []) if evidence.get("uri") == t["spotify_uri"] else []
     result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
                   frames=n, boundary=boundary, ending=ending,
-                  gain=gain, peak=peak, flags=flags, sha256=digest(path), quality="unverified")
+                  gain=gain, peak=peak, flags=flags, sha256=digest(path), quality=summarize(samples),
+                  quality_samples=samples)
     if pending:
         result["decision"] = "pending"
     write_json(output/"record.json", result)
