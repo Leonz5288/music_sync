@@ -15,7 +15,7 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
@@ -36,16 +36,20 @@ class SpotifyError(RuntimeError):
     """An API, OAuth, or token-store failure with a useful human message."""
 
 
-def _urlopen(request, timeout=30):
+def _urlopen(request, timeout=30, retries=3):
     try:
         return urlopen(request, timeout=timeout)
     except HTTPError as error:
-        body = error.read().decode("utf-8", "replace")
-        try:
-            detail = json.loads(body).get("error", {}).get("message", body)
-        except (TypeError, ValueError):
-            detail = body
-        raise SpotifyError("Spotify returned HTTP {0}: {1}".format(error.code, detail))
+        error.close()
+        if request.get_method() == "GET" and retries and error.code in (429, 500, 502, 503, 504):
+            delay = error.headers.get("Retry-After", "")
+            seconds = int(delay) if delay.isdigit() else 2 ** (3 - retries)
+            if seconds <= 60:
+                time.sleep(seconds)
+                return _urlopen(request, timeout, retries - 1)
+        raise SpotifyError(f"Spotify HTTP {error.code} ({error.reason})") from error
+    except (URLError, TimeoutError) as error:
+        raise SpotifyError(f"Spotify connection failed: {error}") from error
 
 
 def _json_request(url, method="GET", headers=None, body=None):
@@ -69,16 +73,19 @@ class _CallbackHandler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 - stdlib handler naming
         parsed = urlparse(self.path)
         values = parse_qs(parsed.query)
-        self.server.callback_values = values
         if parsed.path != self.server.callback_path:
             self.send_response(404)
             self.end_headers()
             return
+        if values.get("state") != [self.server.expected_state]:
+            self.send_error(400)
+            return
+        self.server.callback_values = values
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
         self.wfile.write(
-            b"<h1>Spotify connected.</h1><p>You may close this window and return to the terminal.</p>"
+            b"Return to the terminal for sign-in status."
         )
         self.server.callback_event.set()
 
@@ -86,22 +93,25 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         return
 
 
-def receive_authorization_code(redirect_uri, expected_state, timeout_seconds=180):
+def receive_authorization_code(redirect_uri, expected_state, authorization_url, timeout_seconds=180):
     """Serve one loopback callback and return Spotify's temporary authorization code."""
     parsed = urlparse(redirect_uri)
-    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost"):
+    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1":
         raise SpotifyError("The PKCE redirect URI must be an http loopback URI.")
     if not parsed.port:
         raise SpotifyError("The PKCE redirect URI must include an explicit port.")
 
     server = ThreadingHTTPServer(("127.0.0.1", parsed.port), _CallbackHandler)
     server.callback_event = threading.Event()
+    server.expected_state = expected_state
     server.callback_values = {}
     server.callback_path = parsed.path or "/"
     thread = threading.Thread(target=server.serve_forever)
     thread.daemon = True
     thread.start()
     try:
+        print(f"Sign in to Spotify in your browser: {authorization_url}")
+        webbrowser.open(authorization_url)
         if not server.callback_event.wait(timeout_seconds):
             raise SpotifyError("Timed out waiting for the Spotify browser sign-in callback.")
         values = server.callback_values
@@ -155,9 +165,7 @@ def login(client_id, redirect_uri, state_dir, scopes=DEFAULT_SCOPES):
         }
     )
     authorization_url = AUTHORIZATION_URL + "?" + query
-    print("Opening Spotify sign-in in your browser. If it does not open, visit:\n{0}".format(authorization_url))
-    webbrowser.open(authorization_url)
-    code = receive_authorization_code(redirect_uri, state)
+    code = receive_authorization_code(redirect_uri, state, authorization_url)
     token = _form_post(
         TOKEN_URL,
         {
@@ -169,6 +177,7 @@ def login(client_id, redirect_uri, state_dir, scopes=DEFAULT_SCOPES):
         },
     )
     token["obtained_at"] = int(time.time())
+    token["session"] = secrets.token_hex(16)
     TokenStore(state_dir).save(token)
     return token
 
@@ -199,6 +208,7 @@ class SpotifyClient(object):
         )
         refreshed["refresh_token"] = refreshed.get("refresh_token", refresh_token)
         refreshed["obtained_at"] = int(time.time())
+        refreshed["session"] = self.token.get("session")
         self.token = refreshed
         self.token_store.save(refreshed)
 
@@ -215,11 +225,14 @@ class SpotifyClient(object):
         query.setdefault("offset", 0)
         while True:
             response = self.get(path, query)
-            for item in response.get("items", []):
+            entries = response["items"]
+            for item in entries:
                 yield item
             if not response.get("next"):
                 break
-            query["offset"] += query["limit"]
+            if not entries:
+                raise SpotifyError("Empty page with next cursor")
+            query["offset"] += len(entries)
 
 
 def _artist_names(track):
@@ -247,14 +260,22 @@ def normalise_track(track, added_at=None):
     }
 
 
-def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=False):
+def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=False, previous=None):
     """Read configured playlists into a portable metadata-only snapshot."""
     selected_playlist_ids = set(selected_playlist_ids or [])
     playlists = []
     unavailable = []
+    prior = {p["spotify_id"]: p for p in (previous or {}).get("playlists", [])}
+    reused = 0
+    seen = set()
     for playlist in client.pages("/me/playlists"):
+        if not playlist or not playlist.get("id"):
+            continue
         if selected_playlist_ids and playlist.get("id") not in selected_playlist_ids:
             continue
+        pid = playlist["id"]
+        seen.add(pid)
+        cached = prior.get(pid)
         playlist_record = {
             "spotify_id": playlist.get("id"),
             "name": playlist.get("name"),
@@ -262,15 +283,28 @@ def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=Fa
             "owner_id": (playlist.get("owner") or {}).get("id"),
             "tracks": [],
         }
+        if cached and playlist.get("snapshot_id") and cached["snapshot_id"] == playlist["snapshot_id"]:
+            playlists.append(dict(cached, name=playlist["name"], stale=False))
+            reused += 1
+            continue
         try:
             for entry in client.pages("/playlists/{0}/items".format(playlist["id"])):
+                if not entry:
+                    continue
                 track = entry.get("item") or entry.get("track")
                 if track and track.get("type") == "track":
                     playlist_record["tracks"].append(normalise_track(track, entry.get("added_at")))
         except SpotifyError as error:
             unavailable.append({"spotify_id": playlist.get("id"), "name": playlist.get("name"), "error": str(error)})
+            if cached:
+                playlists.append(dict(cached, stale=True))
             continue
         playlists.append(playlist_record)
+
+    for pid in sorted(selected_playlist_ids - seen):
+        unavailable.append({"spotify_id": pid, "error": "Not listed"})
+        if pid in prior:
+            playlists.append(dict(prior[pid], stale=True))
 
     if include_liked_songs:
         liked = {"spotify_id": "liked-songs", "name": "Liked Songs", "snapshot_id": None, "owner_id": None, "tracks": []}
@@ -285,12 +319,22 @@ def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=Fa
         "generated_at": int(time.time()),
         "playlists": playlists,
         "unavailable_playlists": unavailable,
+        "reused": reused,
     }
 
 
-def sync_catalogue(client_id, state_dir, selected_playlist_ids=None, include_liked_songs=False):
+def sync_catalogue(client_id, state_dir, selected_playlist_ids=None, include_liked_songs=False, refresh=False):
     client = SpotifyClient(client_id, TokenStore(state_dir))
-    snapshot = collect_catalogue(client, selected_playlist_ids, include_liked_songs)
     path = os.path.join(state_dir, "spotify-library.json")
+    previous = read_json(path, {})
+    session = client.token.get("session")
+    if not session or previous.get("session") != session:
+        previous = {}
+    if refresh:
+        previous = dict(previous, playlists=[dict(p, snapshot_id=None) for p in previous.get("playlists", [])])
+    snapshot = collect_catalogue(client, selected_playlist_ids, include_liked_songs, previous)
+    snapshot["session"] = session
+    if not snapshot["playlists"]:
+        raise SpotifyError("No readable playlists. Preserved the existing snapshot.")
     write_json(path, snapshot)
     return path, snapshot

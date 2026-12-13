@@ -34,6 +34,7 @@ def build_parser():
     sync.add_argument("--client-id", help="Spotify application client ID; defaults to SPOTIFY_CLIENT_ID")
     sync.add_argument("--playlist", action="append", default=[], help="Playlist ID to include; repeat as needed. Defaults to all readable playlists.")
     sync.add_argument("--liked-songs", action="store_true", help="Also snapshot Spotify Liked Songs.")
+    sync.add_argument("--refresh", action="store_true", help="Ignore cached playlist versions")
 
     scan = subcommands.add_parser("library-scan", help="Index an owned offline library without changing it")
     scan.add_argument("--library-root", required=True, help="Existing offline audio-library directory")
@@ -73,7 +74,7 @@ def main(argv=None):
             print("Spotify metadata access saved in {0}.".format(os.path.abspath(args.state_dir)))
             return 0
         if args.command == "spotify-sync":
-            path, snapshot = sync_catalogue(client_id, args.state_dir, args.playlist, args.liked_songs)
+            path, snapshot = sync_catalogue(client_id, args.state_dir, args.playlist, args.liked_songs, args.refresh)
             print("Saved {0} playlists and {1} tracks to {2}.".format(
                 len(snapshot["playlists"]),
                 sum(len(item["tracks"]) for item in snapshot["playlists"]),
@@ -81,6 +82,7 @@ def main(argv=None):
             ))
             if snapshot["unavailable_playlists"]:
                 print("Warning: {0} playlist(s) could not be read; see unavailable_playlists in the snapshot.".format(len(snapshot["unavailable_playlists"])), file=sys.stderr)
+                return 1
             return 0
         if args.command == "library-scan":
             path, scan = scan_to_state(args.library_root, args.state_dir)

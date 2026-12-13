@@ -1,5 +1,10 @@
 # Changelog
 
+## P0 — Spotify
+
+- Start the loopback listener before opening the browser. Validate callback state before accepting responses.
+- Reuse matching snapshot IDs within one login. Use `spotify-sync --refresh` for a complete refresh. Retry transient HTTP errors. Preserve failed playlist reads from the same session as stale and signal partial results with exit 1.
+
 ## P0 — FLAC audit
 
 - Added `music-sync audit` for FLAC music/Spotify. Three 16,384-frame windows preserve channels and sample rate. Flag a drop over 35 dB around selected edges, 24-bit samples aligned to 16-bit precision, or weak ultrasonic energy. Silence and short files need review. These heuristics cannot authenticate a master.
