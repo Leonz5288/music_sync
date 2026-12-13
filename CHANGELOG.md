@@ -69,3 +69,8 @@
 
 - Added local Spotify window recognition and three playback checks per recording attempt. Carry the actual attempt evidence through offline recuts.
 - Generate HTML and JSON quality summaries with links, flags, metadata, hashes and playlist verification. Historical exports without evidence stay unverified.
+
+## Single-take acceptance
+
+- Removed Strict mode and the second full playback requirement. Keep interruption retries and report-only audio warnings. Recover old pending recordings offline with --recover-only.
+- Ignore zero-energy correlation candidates and use the end of the buffering gap when the playback clock restarts inside silence.
