@@ -32,7 +32,33 @@ def take(track, dest):
     return info
 
 
-def batch(folder):
+def recover_pending(track, root):
+    # Re-render old complete takes from RAW, keeping the old exports untouched.
+    for prev in sorted(root.glob("*/record.json"), reverse=True):
+        info = read_json(prev)
+        source = prev.parent
+        if info.get("decision") != "pending" or info.get("uri") != track["spotify_uri"]:
+            continue
+        if not all((source/name).is_file() for name in ("audio.raw", "timeline.json")):
+            continue
+        dest = root/str(time.time_ns())
+        dest.mkdir()
+        for name in ("audio.raw", "timeline.json", "playing-quality.json"):
+            if (source/name).is_file():
+                (dest/name).hardlink_to(source/name)
+        try:
+            result = render(track, dest, pending=True)
+        except (RuntimeError, ValueError) as exc:
+            write_json(dest/"error.json", dict(error=str(exc)))
+            continue
+        result.update(decision="accepted", mode="standard", recovered_from=source.name)
+        write_json(dest/"record.json", result)
+        print("Recovered", track["title"], result["flags"], flush=True)
+        return result, dest/"review.flac"
+    return None
+
+
+def batch(folder, recover_only=False):
     plan = read_json(folder/"plan.json")
     entries = plan["entries"]
     index = {}
@@ -43,7 +69,7 @@ def batch(folder):
         key = uri.split(":")[-1]
         if not key.isascii() or not key.isalnum() or len(key) != 22:
             raise ValueError("Invalid track ID")
-        existing = confirmed(folder/key, uri)
+        existing = confirmed(folder/key, uri) or recover_pending(index[uri], folder/key)
         if existing:
             info, audio = existing
             results[uri] = dict(info, file=str(audio.relative_to(folder)))
@@ -61,6 +87,9 @@ def batch(folder):
         generate(folder, plan, results, verify=False)
 
     save()
+    if recover_only:
+        print(generate(folder, plan, results))
+        return 0
     for i, (uri, t) in enumerate(index.items(), 1):
         if (folder/"STOP").exists():
             return 2
@@ -111,7 +140,9 @@ def batch(folder):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
+    cli.add_argument("--recover-only", action="store_true",
+                     help="Restore completed takes and reports without starting Spotify")
     args = cli.parse_args()
     with open("state/record.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        raise SystemExit(batch(args.folder))
+        raise SystemExit(batch(args.folder, args.recover_only))
