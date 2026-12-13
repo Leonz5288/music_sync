@@ -5,6 +5,7 @@ import time
 
 from music_sync.storage import write_json
 from record import spotify
+from continuity import check_progress, Discontinuity
 
 
 class InterruptedPlayback(Exception):
@@ -49,19 +50,23 @@ def capture(track, folder):
                 observations.append([round(elapsed, 3), state, current, pos, raw.stat().st_size//8])
                 if proc.poll() is not None or elapsed > ms/1000+25:
                     raise RuntimeError("Capture or playback timed out")
-                if elapsed < 12 and (current != uri or state != "playing" or pos > elapsed+1 or pos < last-1):
+                if elapsed < 12 and last < 4 and (current != uri or state != "playing" or pos > elapsed+1 or pos < last-1):
                     last = 0.
                     time.sleep(.25)
                     continue
                 if current != uri or state != "playing" or pos < last-1:
-                    if last > ms/1000-5 and elapsed >= ms/1000-1:
+                    if last > ms/1000-1 and elapsed >= ms/1000-1:
                         break
+                    if current == uri and state == "playing":
+                        raise Discontinuity(f"Position reversed at {last:.2f}s")
                     owned = False
-                    raise InterruptedPlayback("Unexpected pause, seek or track change")
+                    raise InterruptedPlayback("Unexpected pause or track change")
                 if abs(duration-ms) > 1000:
                     raise RuntimeError("Unexpected track duration")
+                if len(observations) >= 2:
+                    check_progress(observations[-2], observations[-1], ms/1000)
                 if pos > elapsed+3:
-                    raise RuntimeError("Playback skipped forward")
+                    raise Discontinuity("Playback skipped forward")
                 last = pos
                 time.sleep(.3 if ms/1000-pos < 4 else 1.5)
             spotify("pause")

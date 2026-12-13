@@ -6,6 +6,7 @@ import soundfile as sf
 from mutagen.flac import FLAC
 from music_sync.storage import read_json, write_json
 from boundaries import locate, tail
+from continuity import suspicious_regions
 
 
 def digest(path):
@@ -46,8 +47,7 @@ def render(t, folder, output=None):
             expected = z[i:i+48000]*gain
             if np.max(abs(audio.read(len(expected))-expected)) > 1.3e-7:
                 raise ValueError("PCM roundtrip mismatch")
-    if quiet[20:-20].any():
-        flags.append("internal_silence")
+    flags.extend(suspicious_regions(z))
     result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
                   frames=n, boundary=boundary, ending=ending,
                   gain=gain, peak=peak, flags=flags, sha256=digest(path), quality="unverified")
