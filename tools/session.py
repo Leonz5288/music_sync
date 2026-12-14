@@ -20,12 +20,36 @@ def status():
     return state, uri, float(pos), int(duration)
 
 
+def ensure_idle():
+    if spotify("get player state as text") == "playing":
+        raise InterruptedPlayback("Spotify already playing")
+
+
+def pause_owned(uri):
+    """Wait for a full second of idle state, including delayed restarts."""
+    deadline = time.monotonic()+6
+    idle_since = None
+    while time.monotonic() < deadline:
+        if spotify("get player state as text") != "playing":
+            if idle_since is None:
+                idle_since = time.monotonic()
+            elif time.monotonic()-idle_since >= 1:
+                return
+        else:
+            idle_since = None
+            if spotify("get id of current track") != uri:
+                raise InterruptedPlayback("Playback changed during cleanup")
+            # Recheck inside Spotify immediately before sending pause.
+            spotify(f'if (id of current track is "{uri}") then pause')
+        time.sleep(.2)
+    raise InterruptedPlayback("Could not confirm Spotify paused")
+
+
 def capture(track, folder):
     uri = track["spotify_uri"]
     if not re.fullmatch(r"spotify:track:[a-zA-Z0-9]{22}", uri):
         raise ValueError("Invalid URI")
-    if spotify("get player state as text") == "playing":
-        raise InterruptedPlayback("Spotify already playing")
+    ensure_idle()
     raw = folder / "audio.raw"
     ms = track["duration_ms"]
     if not 1000 < ms < 86_300_000:
@@ -33,7 +57,7 @@ def capture(track, folder):
     with (folder/"capture.log").open("w") as log, subprocess.Popen(
         ["state/capture", str(raw), str(ms//1000+55)], stdout=log, stderr=log
     ) as proc:
-        owned = False
+        owned = None
         monitor = Monitor(track, folder)
         try:
             deadline = time.monotonic()+20
@@ -41,9 +65,10 @@ def capture(track, folder):
                 if proc.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("Capture unavailable, see capture.log")
                 time.sleep(.15)
+            ensure_idle()
             start = time.monotonic()
+            owned = uri
             spotify(f'play track "{uri}"')
-            owned = True
             last = 0.
             observations = []
             durations = []
@@ -66,13 +91,17 @@ def capture(track, folder):
                     time.sleep(.25)
                     continue
                 if current != uri or state != "playing" or pos < last-1:
-                    if last > ms/1000-1 and elapsed >= ms/1000-1 and state == "playing":
+                    if last > ms/1000-1 and elapsed >= ms/1000-1 and state == "playing" and pos < 2:
+                        if not re.fullmatch(r"spotify:track:[a-zA-Z0-9]{22}", current):
+                            owned = None
+                            raise InterruptedPlayback("Unrecognized next item")
+                        owned = current
                         break
                     if current == uri and state == "stopped" and last > ms/1000-1:
                         break
                     if current == uri and state == "playing":
                         raise Discontinuity(f"Position reversed at {last:.2f}s")
-                    owned = False
+                    owned = None
                     raise InterruptedPlayback("Unexpected pause or track change")
                 matches = matches+1 if abs(duration-ms) <= 1000 else 0
                 if elapsed >= 12 and not matches:
@@ -88,15 +117,19 @@ def capture(track, folder):
             if matches < 2:
                 raise RuntimeError(f"Unconfirmed duration, expected {ms} ms, "
                                    f"observed {durations[-3:-1]} ms before transition")
-            spotify("pause")
-            owned = False
-            time.sleep(1)
         finally:
-            if "observations" in locals():
-                write_json(folder/"timeline.json", observations)
-                write_json(folder/"duration.json", dict(expected_ms=ms, observed_ms=durations))
-            if proc.poll() is None:
-                proc.terminate()
-            if owned:
-                spotify("pause")
-            monitor.close()
+            try:
+                if owned:
+                    try:
+                        pause_owned(owned)
+                    except subprocess.SubprocessError as exc:
+                        raise InterruptedPlayback("Spotify pause could not be verified") from exc
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                try:
+                    if "observations" in locals():
+                        write_json(folder/"timeline.json", observations)
+                        write_json(folder/"duration.json", dict(expected_ms=ms, observed_ms=durations))
+                finally:
+                    monitor.close()
