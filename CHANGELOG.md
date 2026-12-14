@@ -94,3 +94,9 @@
 - Reconcile multilingual names, inferred tags, PCM duplicates, shared ISRC and previous recordings. Add local acoustic fingerprint evidence.
 - Build a linked genre / album artist / album view with portable relative playlists and an explicit verified copy command.
 - Freeze separate eight-hour recording plans and select one unfinished job at a time.
+
+## Workday recording recovery
+
+- Allow startup duration metadata to settle and save per-observation readings.
+- Confirm Spotify pauses and stop on unexpected playback changes.
+- Preserve unfinished progress across resumes, queue untouched tracks first and isolate exhausted tracks. Workday selection skips review jobs unless --retry-failed is supplied.
