@@ -58,13 +58,31 @@ def recover_pending(track, root):
     return None
 
 
-def batch(folder, recover_only=False, retries=5):
+def queue(index, results, retry_failed=False):
+    fresh, unfinished, failed = [], [], []
+    for i, (uri, track) in enumerate(index.items(), 1):
+        item = results.get(uri, {})
+        if "file" in item:
+            continue
+        row = (i, uri, track)
+        if item.get("status") == "quarantined":
+            if retry_failed:
+                failed.append(row)
+        elif item:
+            unfinished.append(row)
+        else:
+            fresh.append(row)
+    return fresh + unfinished + failed
+
+
+def batch(folder, recover_only=False, retries=5, retry_failed=False):
     max_attempts = retries+1
     plan = read_json(folder/"plan.json")
     entries = plan["entries"]
     index = {}
     for t in entries:
         index.setdefault(t["spotify_uri"], t)
+    previous = read_json(folder/"progress.json", {})
     results = {}
     for uri in index:
         key = uri.split(":")[-1]
@@ -74,6 +92,10 @@ def batch(folder, recover_only=False, retries=5):
         if existing:
             info, audio = existing
             results[uri] = dict(info, file=str(audio.relative_to(folder)))
+            if previous.get(uri, {}).get("file") == results[uri]["file"]:
+                results[uri]["attempt"] = previous[uri].get("attempt")
+        elif uri in previous and "file" not in previous[uri]:
+            results[uri] = previous[uri]
     playlist = folder/"review.m3u8"
 
     def save():
@@ -91,12 +113,10 @@ def batch(folder, recover_only=False, retries=5):
     if recover_only:
         print(generate(folder, plan, results))
         return 0
-    for i, (uri, t) in enumerate(index.items(), 1):
+    for i, uri, t in queue(index, results, retry_failed):
         if (folder/"STOP").exists():
             return 2
         key = uri.split(":")[-1]
-        if uri in results:
-            continue
         root = folder/key
         root.mkdir(exist_ok=True)
         for attempt in range(1, max_attempts+1):
@@ -126,7 +146,7 @@ def batch(folder, recover_only=False, retries=5):
                 print("saved", info["mode"], info["flags"], flush=True)
                 save()
                 break
-            results[uri] = dict(status="failed" if attempt == max_attempts else "retrying",
+            results[uri] = dict(status="quarantined" if attempt == max_attempts else "retrying",
                                 error=reason, attempt=attempt)
             print(results[uri]["status"], reason, flush=True)
             save()
@@ -143,6 +163,8 @@ if __name__ == "__main__":
     cli.add_argument("folder", type=Path)
     cli.add_argument("--recover-only", action="store_true",
                      help="Restore completed takes and reports without starting Spotify")
+    cli.add_argument("--retry-failed", action="store_true",
+                     help="Include quarantined tracks at the end of this run")
     cli.add_argument("--retries", type=int, default=5,
                      help="Additional attempts per failed track (default 5)")
     args = cli.parse_args()
@@ -150,4 +172,4 @@ if __name__ == "__main__":
         cli.error("--retries must be nonnegative")
     with open("state/record.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        raise SystemExit(batch(args.folder, args.recover_only, args.retries))
+        raise SystemExit(batch(args.folder, args.recover_only, args.retries, args.retry_failed))
