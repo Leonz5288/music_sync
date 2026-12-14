@@ -46,11 +46,14 @@ def capture(track, folder):
             owned = True
             last = 0.
             observations = []
+            durations = []
+            matches = 0
             selected = False
             while True:
                 state, current, pos, duration = status()
                 elapsed = time.monotonic()-start
                 observations.append([round(elapsed, 3), state, current, pos, raw.stat().st_size//8])
+                durations.append(duration)
                 if proc.poll() is not None or elapsed > ms/1000+25:
                     raise RuntimeError("Capture or playback timed out")
                 if not selected and elapsed < 12 and (
@@ -71,8 +74,10 @@ def capture(track, folder):
                         raise Discontinuity(f"Position reversed at {last:.2f}s")
                     owned = False
                     raise InterruptedPlayback("Unexpected pause or track change")
-                if abs(duration-ms) > 1000:
-                    raise RuntimeError("Unexpected track duration")
+                matches = matches+1 if abs(duration-ms) <= 1000 else 0
+                if elapsed >= 12 and not matches:
+                    raise RuntimeError(f"Unexpected track duration at {elapsed:.2f}s "
+                                       f"expected {ms} ms, observed {duration} ms")
                 if len(observations) >= 2:
                     check_progress(observations[-2], observations[-1], ms/1000)
                 if pos > elapsed+3:
@@ -80,12 +85,16 @@ def capture(track, folder):
                 monitor.observe(pos, current)
                 last = pos
                 time.sleep(.3 if ms/1000-pos < 4 else 1.5)
+            if matches < 2:
+                raise RuntimeError(f"Unconfirmed duration, expected {ms} ms, "
+                                   f"observed {durations[-3:-1]} ms before transition")
             spotify("pause")
             owned = False
             time.sleep(1)
         finally:
             if "observations" in locals():
                 write_json(folder/"timeline.json", observations)
+                write_json(folder/"duration.json", dict(expected_ms=ms, observed_ms=durations))
             if proc.poll() is None:
                 proc.terminate()
             if owned:
