@@ -8,9 +8,13 @@ from identity import local, online_groups, identity, isrc_key
 from render import digest
 
 
-def reconcile(root, batches):
+def reconcile(root, batches, spotify_snapshot=None):
     inventory = read_json(root/"device.json")
-    snapshot = read_json(root/"spotify-library.json")
+    snapshot = read_json(spotify_snapshot or root/"spotify-library.json")
+    account = snapshot.get("account_id")
+    if not account or any(p["spotify_id"] != "liked-songs" and p.get("owner_id") != account
+                          for p in snapshot["playlists"]):
+        raise ValueError("Refresh spotify-sync and pass its owned snapshot with --spotify-snapshot")
     if snapshot.get("unavailable_playlists") or any(p.get("stale") for p in snapshot["playlists"]):
         raise ValueError("Use a complete playlist snapshot")
     copies = {r["paths"][1]:r["paths"][0] for r in read_json(root/"pcm.json") if r["equal"]}

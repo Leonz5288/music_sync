@@ -192,11 +192,11 @@ The preview also lists multiple Spotify IDs pointing to one device file in share
 
 ## P2 · One library and workday recording plans
 
-Install the local planning dependencies with `python -m pip install -e '.[planning]'`. Complete the merge preview inventory and PCM steps first. Use a fresh output name so an active queue stays immutable. Choose only the final review exports of each earlier batch.
+Install the local planning dependencies with `python -m pip install -e '.[planning]'`. Complete the merge preview inventory and PCM steps first. Use a fresh output name so an active queue stays immutable. Use an account-verified snapshot from spotify-sync. Older snapshots without account_id need refreshing. Choose only the final review exports of each earlier batch. Run `python tools/report.py state/library-v1/chunks/01` for a paused chunk before reuse so its completed exports have verified integrity.
 
 ```sh
-python tools/prepare.py state/merge state/library-v1 state/dt10 state/dt11-20 state/haze20-recut
-python tools/workday.py state/library-v1 --status
+python tools/prepare.py state/merge state/library-v2 state/dt10 state/dt11-20 state/haze20-recut state/library-v1/chunks/01 --spotify-snapshot state/live/spotify-library.json
+python tools/workday.py state/library-v2 --status
 ```
 
 The plan uses OpenCC, curated artist aliases, conservative title and duration checks, ISRC and filename hints. Featured credits may be removed for comparison. Version text stays in the key. Matched device files are preferred and earlier checked captures fill gaps. Different IDs combine only with matching normalized artist, title, ISRC and durations within two seconds. Ambiguous matches, unreadable files and local-only Spotify entries need separate review. Three short acoustic fingerprint comparisons provide review evidence for locally available candidates only. Only PCM-equal copies from the inventory are collapsed on disk in the proposed layout. Preserve backups of alternate tags and artwork.
@@ -208,10 +208,10 @@ The plan uses OpenCC, curated artist aliases, conservative title and duration ch
 ### Start only one workday
 
 ```sh
-python tools/workday.py state/library-v1
+python tools/workday.py state/library-v2
 ```
 
-The command runs the first unfinished job under caffeinate. Append a number to select a particular job, for example `python tools/workday.py state/library-v1 2`. Re-running resumes by hash. New tracks run first, then interrupted and legacy failed tracks. Exhausted tracks are marked `quarantined` and excluded from normal resumes. When all other files verify and playlist order passes, `--status` shows `review`. The batch still exits 1 for an incomplete export. The next invocation skips review jobs. Run `python tools/workday.py state/library-v1 1 --retry-failed` to include quarantined tracks at the end of job 1. Direct batch runs accept the same flag. Each job has its own STOP marker, progress.json, HTML and JSON reports. No recurring task is installed.
+The command runs the first unfinished job under caffeinate. Append a number to select a particular job, for example `python tools/workday.py state/library-v2 2`. Re-running resumes by hash. New tracks run first, then interrupted and legacy failed tracks. Exhausted tracks are marked `quarantined` and excluded from normal resumes. When all other files verify and playlist order passes, `--status` shows `review`. The batch still exits 1 for an incomplete export. The next invocation skips review jobs. Run `python tools/workday.py state/library-v2 1 --retry-failed` to include quarantined tracks at the end of job 1. Direct batch runs accept the same flag. Each job has its own STOP marker, progress.json, HTML and JSON reports. No recurring task is installed.
 
 After recording, regenerate a separate library with the original batch arguments plus completed chunk directories (for example state/library-v1/chunks/01). Only verified file exports from completed reports are imported. Do not run overlapping generations. Keep all original paths accessible. For portable copies, use a new empty destination name on the mounted card with adequate space.
 

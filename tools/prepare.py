@@ -11,10 +11,10 @@ from music_sync.storage import write_json
 from reconcile import reconcile
 
 
-def prepare(root, output, batches, hours):
+def prepare(root, output, batches, hours, spotify_snapshot=None):
     if output.exists():
         raise FileExistsError("Use a new output folder to preserve active plans")
-    state = reconcile(root, batches)
+    state = reconcile(root, batches, spotify_snapshot)
     groups = state["groups"]
     links = [g["candidates"]+g["captures"] for g in groups]
     scores = inspect(state["media"], links, [], root/"fingerprints.json")
@@ -51,5 +51,7 @@ if __name__ == "__main__":
     cli.add_argument("output", type=Path)
     cli.add_argument("batches", nargs="*", type=Path)
     cli.add_argument("--hours", type=float, default=8)
+    cli.add_argument("--spotify-snapshot", type=Path,
+                     help="Use a fresh owned snapshot with an existing device inventory")
     args = cli.parse_args()
-    prepare(args.root, args.output, args.batches, args.hours)
+    prepare(args.root, args.output, args.batches, args.hours, args.spotify_snapshot)

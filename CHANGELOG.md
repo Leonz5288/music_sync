@@ -100,3 +100,8 @@
 - Allow startup duration metadata to settle and save per-observation readings.
 - Confirm Spotify pauses and stop on unexpected playback changes.
 - Preserve unfinished progress across resumes, queue untouched tracks first and isolate exhausted tracks. Workday selection skips review jobs unless --retry-failed is supplied.
+
+## Personal Spotify library
+
+- Include playlists owned by the authenticated account plus Liked Songs by default. Exclude other owners before cache reuse.
+- Validate playlist ownership when planning and allow a fresh Spotify snapshot alongside a previous device inventory.
