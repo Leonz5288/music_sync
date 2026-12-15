@@ -9,6 +9,7 @@ from music_sync.library import isrc_key, normalise_text
 
 converter = OpenCC("t2s")
 ALIASES = {
+    "lady antebellum": "Lady A", "温岚": "Landy Wen",
     "周杰伦": "Jay Chou", "陶喆": "David Tao", "李荣浩": "Ronghao Li",
     "方大同": "Khalil Fong", "陈奕迅": "Eason Chan", "林俊杰": "JJ Lin",
     "王力宏": "Leehom Wang", "孙燕姿": "Stefanie Sun", "王菲": "Faye Wong",

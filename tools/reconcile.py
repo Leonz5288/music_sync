@@ -71,7 +71,13 @@ def reconcile(root, batches, spotify_snapshot=None):
         valid = []
         for path in sorted(possible):
             m = media[path]
-            if path not in names[name] or (code and m["isrc"] and m["isrc"] != code):
+            # Same release code and near-identical runtime can survive localized tags.
+            same_code = bool(code and m["isrc"] == code)
+            localized = (same_code and all(tracks[k].get("duration_ms") and
+                         abs(m["ms"]-tracks[k]["duration_ms"]) <= 50 for k in ids)
+                         and (identity(m["title"], m["artist"].split(", ")[0])[0] == name[0]
+                              or identity(m["title"], "")[1] == name[1]))
+            if (path not in names[name] and not localized) or (code and m["isrc"] and not same_code):
                 continue
             if all(tracks[k].get("duration_ms") and abs(m["ms"]-tracks[k]["duration_ms"]) <= 2000
                    for k in ids):
@@ -103,7 +109,7 @@ def reconcile(root, batches, spotify_snapshot=None):
             status = "capture"
         if not t.get("spotify_id"):
             status = "local"
-        groups.append(dict(ids=ids, source=chosen, status=status, candidates=sorted(possible),
+        groups.append(dict(ids=ids, source=chosen, status=status, candidates=sorted(possible), valid=valid,
                            captures=recordings))
     return dict(tracks=tracks, playlists=playlists, groups=groups, media=media,
                 copies=copies, errors=inventory["errors"])
