@@ -127,6 +127,8 @@ python tools/recut.py state/haze20 state/haze20-recut
 
 Use the original job with plan.json, progress.json, audio.raw and timeline.json for every selected recording. Choose a fresh output directory. This command runs without Spotify, network access, AI or playback. It preserves the original attempts. The new review.m3u8 references numbered folders, and progress.json reports the time shift, original path and SHA-256 for each export. Re-running batch.py resumes existing files without recutting them.
 
+On a clean first onset, the exporter can retain up to 100 ms of captured quiet before the first signal, bounded by the estimated playback origin plus clock spread. This gives playback devices time to start. It can slightly lengthen gaps between tracks. Resumed, replayed and uncertain starts are unchanged. The original onset still anchors the ending and quality checks. In record.json, boundary.onset_frame is the detection point, boundary.lead_frames is the retained prefix and offset is the first exported frame. This cannot recover audio missing from the capture.
+
 The median of captured frame count minus player position estimates the start. The worker ignores startup and transition observations. Very short tracks and unstable clocks can fail for lack of timing evidence. A delayed start needs a nearby gap or matching prefix to avoid an uncertain_start flag. A repeated beat alone cannot trigger trimming. The renderer inspects 200 ms beyond the predicted end and keeps up to 20 ms of extra audio before digital silence. Check active_tail and audio_after_cut by listening. A clean report cannot rule out dropouts or a different master.
 
 ### Automatic recovery during batch recording

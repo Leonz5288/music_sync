@@ -115,3 +115,13 @@ def tail(audio, start, frames):
     if last > .01:
         flags.append("active_tail")
     return end, dict(extra_frames=extra, last_10ms_peak=last, post_peak=after), flags
+
+
+def quiet_lead(audio, start, info):
+    """Keep up to 100 ms of captured quiet inside a delayed, unambiguous onset."""
+    if info["method"] != "onset":
+        return 0
+    earliest = max(0, info["clock_origin"] + info["clock_spread"], start - RATE//10)
+    if earliest >= start or np.max(np.abs(audio[earliest:start])) > 1e-7:
+        return 0
+    return start - earliest
