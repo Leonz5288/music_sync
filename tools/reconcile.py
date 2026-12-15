@@ -1,5 +1,6 @@
 """Reconcile a snapshot against read-only inventory and verified batch exports."""
 from collections import defaultdict
+import re
 from pathlib import Path
 
 from mutagen.flac import FLAC
@@ -27,6 +28,7 @@ def reconcile(root, batches, spotify_snapshot=None):
         raise ValueError("Use a complete playlist snapshot")
     copies = {r["paths"][1]:r["paths"][0] for r in read_json(root/"pcm.json") if r["equal"]}
     media, names, codes = {}, defaultdict(set), defaultdict(set)
+    duets = defaultdict(set)
     for row in inventory["tracks"]:
         m = local(row)
         path = copies.get(m["path"], m["path"])
@@ -35,6 +37,9 @@ def reconcile(root, batches, spotify_snapshot=None):
         if m["isrc"]:
             codes[m["isrc"]].add(path)
         name = identity(m["title"], m["artist"].split(", ")[0])
+        singers = re.split(r"\s*[&;]\s*", m["artist"])
+        if len(singers) == 2 and all(singers):
+            duets[name[1], tuple(sorted(map(artist, singers)))].add(path)
         if all(name):
             names[name].add(path)
     tracks, playlists = {}, []
@@ -67,7 +72,8 @@ def reconcile(root, batches, spotify_snapshot=None):
         t = tracks[ids[0]]
         code = isrc_key(t.get("isrc"))
         name = identity(t["title"], (t["artists"] or [""])[0])
-        possible = names[name] | codes[code]
+        duet = duets[name[1], tuple(sorted(map(artist, t["artists"])))]
+        possible = names[name] | codes[code] | duet
         valid = []
         for path in sorted(possible):
             m = media[path]
@@ -77,7 +83,7 @@ def reconcile(root, batches, spotify_snapshot=None):
                          abs(m["ms"]-tracks[k]["duration_ms"]) <= 50 for k in ids)
                          and (identity(m["title"], m["artist"].split(", ")[0])[0] == name[0]
                               or identity(m["title"], "")[1] == name[1]))
-            if (path not in names[name] and not localized) or (code and m["isrc"] and not same_code):
+            if (path not in names[name] and path not in duet and not localized) or (code and m["isrc"] and not same_code):
                 continue
             if all(tracks[k].get("duration_ms") and abs(m["ms"]-tracks[k]["duration_ms"]) <= 2000
                    for k in ids):
@@ -89,7 +95,11 @@ def reconcile(root, batches, spotify_snapshot=None):
         if chosen and media[chosen]["inferred"]:
             status = "path_inferred"
         if not chosen:
-            status = "review" if possible else "missing"
+            # A different-length edit does not supply the requested recording.
+            if possible and all(abs(media[p]["ms"]-(t.get("duration_ms") or 0)) > 30000 for p in possible):
+                status = "missing"
+            else:
+                status = "review" if possible else "missing"
         recordings = []
         matches = [pair for k in ids for pair in exports.get(tracks[k].get("spotify_uri"), [])]
         if not matches:
