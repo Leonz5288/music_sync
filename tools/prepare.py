@@ -10,6 +10,7 @@ from layout import layout, build
 from merge_preview import table
 from music_sync.storage import read_json, write_json
 from reconcile import reconcile
+from preference import prefer
 
 
 def prepare(root, output, batches, hours, spotify_snapshot=None):
@@ -22,6 +23,7 @@ def prepare(root, output, batches, hours, spotify_snapshot=None):
     output.mkdir(parents=True)
     table(output/"fingerprints.csv", ["A","B","相关度","相似","错误"], (
         [*r["paths"], str(r.get("scores", [])), r.get("similar"), r.get("error")] for r in scores))
+    prefer(state, root, scores, output)
     summary = schedule(state, output/"chunks", hours)
     historical = {t["spotify_id"]: t for batch in batches
                   for t in read_json(batch/"plan.json", {}).get("entries", [])}

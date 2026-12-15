@@ -221,3 +221,9 @@ python tools/materialize.py state/library-v1 /Volumes/CARD/MUSIC
 ```
 
 Replace the example destination with the actual new folder. This explicit command copies audio, verifies SHA-256 and writes playlists last. It rejects an existing destination and never formats media. The linked Mac view itself cannot be copied as-is to a Walkman. Check the first-generation player's playlist compatibility before full deployment. Each eight-hour job retains about 11 GB of raw audio plus FLAC and retries on the volume containing chunks. A card used only for final deployment does not expand Mac working space.
+
+### Walkman overlap and source selection
+
+Use a current inventory and matching PCM cache. The planner stores FLAC screening evidence in screen.json beside the inventory, keyed by path, size and timestamp. It checks three short windows and fully decodes competing FLAC files when evidence is missing. The file `overlap.csv` counts playlist positions, including repeats. The file `source-selection.csv` records choices and evidence for each candidate.
+
+For plausible device matches, three fingerprint windows must each score at least 0.88 before automatic quality comparison. Prefer a clean decoded FLAC over AAC, then rank FLAC options by bit depth, matching ISRC and duration proximity. Keep native lossless sources over desktop captures. Neither screening nor resolution establishes original mastering quality. APE references require compatible playback or lossless conversion before copying. The selection changes playlist references only. Original files and other device editions remain available.

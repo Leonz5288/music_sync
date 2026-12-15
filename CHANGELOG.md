@@ -109,3 +109,8 @@
 ## Cross-ID recording reuse
 
 - Match verified historical exports against current playlist tracks across ID changes and report alternate IDs and unresolved pairs.
+
+## Walkman source selection
+
+- Reconcile localized credits, duets and alternate edits.
+- Screen candidate FLAC files and use fingerprint evidence for quality selection. Export playlist overlap and file decisions without deleting originals.
