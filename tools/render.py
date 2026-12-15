@@ -5,7 +5,7 @@ import numpy as np
 import soundfile as sf
 from mutagen.flac import FLAC
 from music_sync.storage import read_json, write_json
-from boundaries import locate, tail, quiet_lead
+from boundaries import locate, tail
 from continuity import suspicious_regions
 from play_quality import summarize
 
@@ -33,12 +33,8 @@ def render(t, folder, output=None, *, pending=False):
     if peak < .001 or quiet.mean() > .15:
         raise ValueError("Silent or excessive gaps")
     gain = min(1., .99999/peak)
-    # Keep all quality checks and tail estimation on the original interval.
-    lead = quiet_lead(y, start, boundary)
-    boundary.update(onset_frame=start, lead_frames=lead)
-    export = y[start-lead:end]
     path = output/"review.flac"
-    sf.write(path, export*gain, 48000, subtype="PCM_24")
+    sf.write(path, z*gain, 48000, subtype="PCM_24")
     f = FLAC(path)
     f["title"], f["artist"], f["album"] = t["title"], t["artists"], t["album"]
     f["spotify_uri"] = t["spotify_uri"]
@@ -46,17 +42,17 @@ def render(t, folder, output=None, *, pending=False):
         f["isrc"] = t["isrc"]
     f.save()
     with sf.SoundFile(path) as audio:
-        if len(audio) != len(export) or audio.channels != 2 or audio.samplerate != 48000:
+        if len(audio) != n or audio.channels != 2 or audio.samplerate != 48000:
             raise ValueError("Invalid FLAC format")
-        for i in range(0, len(export), 48000):
-            expected = export[i:i+48000]*gain
+        for i in range(0, n, 48000):
+            expected = z[i:i+48000]*gain
             if np.max(abs(audio.read(len(expected))-expected)) > 1.3e-7:
                 raise ValueError("PCM roundtrip mismatch")
     flags.extend(suspicious_regions(z))
     evidence = read_json(folder/"playing-quality.json", {})
     samples = evidence.get("samples", []) if evidence.get("uri") == t["spotify_uri"] else []
-    result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start-lead,
-                  frames=len(export), boundary=boundary, ending=ending,
+    result = dict(uri=t["spotify_uri"], duration_ms=t["duration_ms"], offset=start,
+                  frames=n, boundary=boundary, ending=ending,
                   gain=gain, peak=peak, flags=flags, sha256=digest(path), quality=summarize(samples, t["spotify_uri"]),
                   quality_samples=samples)
     if pending:

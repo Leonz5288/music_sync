@@ -114,7 +114,3 @@
 
 - Reconcile localized credits, duets and alternate edits.
 - Screen candidate FLAC files and use fingerprint evidence for quality selection. Export playlist overlap and file decisions without deleting originals.
-
-## Playback onset
-
-- Preserve up to 100 ms of captured quiet at clean delayed starts without moving the end or changing restart detection.
