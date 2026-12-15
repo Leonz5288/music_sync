@@ -4,8 +4,16 @@ from pathlib import Path
 
 from mutagen.flac import FLAC
 from music_sync.storage import read_json
-from identity import local, online_groups, identity, isrc_key
+from identity import local, online_groups, identity, isrc_key, artist
 from render import digest
+
+
+def capture_key(t):
+    code = isrc_key(t.get("isrc"))
+    artists = tuple(artist(a) for a in t.get("artists", []))
+    title = identity(t.get("title", ""), "")[1]
+    if code and artists and all(artists) and title and t.get("duration_ms"):
+        return code, artists, title, t.get("explicit")
 
 
 def reconcile(root, batches, spotify_snapshot=None):
@@ -38,7 +46,10 @@ def reconcile(root, batches, spotify_snapshot=None):
             ids.append(tid)
         playlists.append(dict(name=p["name"], id=p["spotify_id"], ids=ids))
     exports = defaultdict(list)
+    alternate = defaultdict(list)
     for batch in batches:
+        planned = {t["spotify_uri"]: t for t in read_json(batch/"plan.json", {}).get("entries", [])}
+
         for item in read_json(batch/"quality-report.json")["tracks"]:
             if item["status"] != "exported" or item.get("integrity") != "ok":
                 continue
@@ -48,6 +59,9 @@ def reconcile(root, batches, spotify_snapshot=None):
             if FLAC(path).get("spotify_uri") != [item["uri"]]:
                 raise ValueError(f"Wrong export {path}")
             exports[item["uri"]].append((item, path))
+            old = planned.get(item["uri"])
+            if old and old["duration_ms"] == item["duration_ms"] and capture_key(old):
+                alternate[capture_key(old)].append((item, path))
     groups = []
     for ids in online_groups(tracks):
         t = tracks[ids[0]]
@@ -71,14 +85,19 @@ def reconcile(root, batches, spotify_snapshot=None):
         if not chosen:
             status = "review" if possible else "missing"
         recordings = []
-        for k in ids:
-            for item, path in exports.get(tracks[k].get("spotify_uri"), []):
-                st = path.stat()
-                media[str(path)] = dict(path=str(path), title=t["title"], artist=t["artists"][0],
-                    album_artist=(t.get("album_artists") or t["artists"])[0], album=t["album"],
-                    genre=None, ms=t["duration_ms"], isrc=code, stamp=[st.st_size, st.st_mtime_ns],
-                    quality=item["quality"], flags=item["flags"], sha256=item["sha256"])
-                recordings.append(str(path))
+        matches = [pair for k in ids for pair in exports.get(tracks[k].get("spotify_uri"), [])]
+        if not matches:
+            for item, path in alternate.get(capture_key(t), []):
+                if all(capture_key(tracks[k]) == capture_key(t) and
+                       abs(tracks[k]["duration_ms"] - item["duration_ms"]) <= 2000 for k in ids):
+                    matches.append((item, path))
+        for item, path in matches:
+            st = path.stat()
+            media[str(path)] = dict(path=str(path), title=t["title"], artist=t["artists"][0],
+                album_artist=(t.get("album_artists") or t["artists"])[0], album=t["album"],
+                genre=None, ms=t["duration_ms"], isrc=code, stamp=[st.st_size, st.st_mtime_ns],
+                capture_uri=item["uri"], quality=item["quality"], flags=item["flags"], sha256=item["sha256"])
+            recordings.append(str(path))
         if not chosen and recordings:
             chosen = recordings[0]
             status = "capture"
