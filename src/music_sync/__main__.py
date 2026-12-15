@@ -41,8 +41,8 @@ def build_parser():
 
     sync = subcommands.add_parser("spotify-sync", help="Save selected Spotify playlist metadata locally")
     sync.add_argument("--client-id", help="Spotify application client ID; defaults to SPOTIFY_CLIENT_ID")
-    sync.add_argument("--playlist", action="append", default=[], help="Playlist ID to include; repeat as needed. Defaults to all readable playlists.")
-    sync.add_argument("--liked-songs", action="store_true", help="Also snapshot Spotify Liked Songs.")
+    sync.add_argument("--playlist", action="append", default=[], help="Playlist ID to include; repeat as needed. Defaults to owned playlists and Liked Songs. Only owned playlists are eligible.")
+    sync.add_argument("--liked-songs", action="store_true", help="Include Liked Songs even with an explicit playlist selection.")
     sync.add_argument("--refresh", action="store_true", help="Ignore cached playlist versions")
 
     scan = subcommands.add_parser("library-scan", help="Index an owned offline library without changing it")

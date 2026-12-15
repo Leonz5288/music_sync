@@ -263,6 +263,10 @@ def normalise_track(track, added_at=None):
 def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=False, previous=None):
     """Read configured playlists into a portable metadata-only snapshot."""
     selected_playlist_ids = set(selected_playlist_ids or [])
+    owner = client.get("/me").get("id")
+    if not owner:
+        raise SpotifyError("Cannot verify Spotify playlist ownership.")
+    include_liked_songs = include_liked_songs or not selected_playlist_ids
     playlists = []
     unavailable = []
     prior = {p["spotify_id"]: p for p in (previous or {}).get("playlists", [])}
@@ -273,9 +277,13 @@ def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=Fa
             continue
         if selected_playlist_ids and playlist.get("id") not in selected_playlist_ids:
             continue
+        if (playlist.get("owner") or {}).get("id") != owner:
+            continue
         pid = playlist["id"]
         seen.add(pid)
         cached = prior.get(pid)
+        if cached and cached.get("owner_id") != owner:
+            cached = None
         playlist_record = {
             "spotify_id": playlist.get("id"),
             "name": playlist.get("name"),
@@ -302,9 +310,7 @@ def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=Fa
         playlists.append(playlist_record)
 
     for pid in sorted(selected_playlist_ids - seen):
-        unavailable.append({"spotify_id": pid, "error": "Not listed"})
-        if pid in prior:
-            playlists.append(dict(prior[pid], stale=True))
+        unavailable.append({"spotify_id": pid, "error": "Not listed or not owned"})
 
     if include_liked_songs:
         liked = {"spotify_id": "liked-songs", "name": "Liked Songs", "snapshot_id": None, "owner_id": None, "tracks": []}
@@ -316,6 +322,7 @@ def collect_catalogue(client, selected_playlist_ids=None, include_liked_songs=Fa
 
     return {
         "schema_version": 1,
+        "account_id": owner,
         "generated_at": int(time.time()),
         "playlists": playlists,
         "unavailable_playlists": unavailable,

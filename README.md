@@ -53,7 +53,7 @@ music-sync spotify-login
 music-sync spotify-sync --liked-songs
 ```
 
-Use the same flags on subsequent runs. Repeat `--playlist ID` to limit selection. Each run represents only that selection. Unchanged playlist versions are reused within a login. Liked Songs are fetched anew when requested. Use `--refresh` for a fresh read. Failed playlist requests are recorded under unavailable_playlists in spotify-library.json and exit 1. Cached entries from this session can be marked stale. A missing playlist can also indicate lost access. Never infer audio deletion from a snapshot difference.
+By default, spotify-sync verifies the signed-in account via /me and includes its owned playlists plus Liked Songs. Followed playlists owned by other accounts are excluded before fetching tracks or reusing cached data. When selecting individual owned playlists, add `--liked-songs` to keep saved tracks. Repeat `--playlist ID` to limit selection. Each run represents only that selection. Unchanged playlist versions are reused within a login. Liked Songs are fetched anew when requested. Use `--refresh` for a fresh read. Failed playlist requests are recorded under unavailable_playlists in spotify-library.json and exit 1. Cached entries from this session can be marked stale. A missing playlist can also indicate lost access. Never infer audio deletion from a snapshot difference.
 
 ### Existing local snapshot
 
