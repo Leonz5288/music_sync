@@ -105,3 +105,7 @@
 
 - Include playlists owned by the authenticated account plus Liked Songs by default. Exclude other owners before cache reuse.
 - Validate playlist ownership when planning and allow a fresh Spotify snapshot alongside a previous device inventory.
+
+## Cross-ID recording reuse
+
+- Match verified historical exports against current playlist tracks across ID changes and report alternate IDs and unresolved pairs.

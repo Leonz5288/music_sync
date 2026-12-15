@@ -5,9 +5,10 @@ from pathlib import Path
 
 from chunks import schedule
 from fingerprint import inspect
+from identity import alternate_ids
 from layout import layout, build
 from merge_preview import table
-from music_sync.storage import write_json
+from music_sync.storage import read_json, write_json
 from reconcile import reconcile
 
 
@@ -22,6 +23,17 @@ def prepare(root, output, batches, hours, spotify_snapshot=None):
     table(output/"fingerprints.csv", ["A","B","相关度","相似","错误"], (
         [*r["paths"], str(r.get("scores", [])), r.get("similar"), r.get("error")] for r in scores))
     summary = schedule(state, output/"chunks", hours)
+    historical = {t["spotify_id"]: t for batch in batches
+                  for t in read_json(batch/"plan.json", {}).get("entries", [])}
+
+    def describe(tid):
+        t = state["tracks"].get(tid, historical.get(tid, {}))
+        return [tid, ", ".join(t.get("artists", [])), t.get("title"), t.get("isrc"), t.get("duration_ms")]
+
+    columns = ["Spotify ID", "歌手", "曲名", "ISRC", "毫秒"]
+    table(output/"alternate-ids.csv", ["处理", "依据"] + [c+n for n in "AB" for c in columns],
+          ([status, reason, *describe(a), *describe(b)]
+           for status, a, b, reason in alternate_ids(state)))
     paths, genres = layout(state, output)
     ready = build(state, output, paths)
     table(output/"review.csv", ["原因","ID","歌手","曲名","候选路径"], (

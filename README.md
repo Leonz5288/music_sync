@@ -203,6 +203,7 @@ The plan uses OpenCC, curated artist aliases, conservative title and duration ch
 
 - Library/Music links to existing files under genre, album artist and album. It depends on the mounted originals. Do not edit linked files. Rules in tools/layout.py use existing folder hints, genre tags, playlist membership and artist defaults. Unclassified marks uncertain genres.
 - Library/Playlists contains relative UTF-8 M3U8 references in original order for available tracks. Empty playlists and unavailable slots remain documented in entries.csv. Review recordings.csv for merged IDs, review.csv for exceptions, library.csv for physical paths and fingerprints.csv for candidate similarities.
+- alternate-ids.csv lists merged Spotify IDs, reused historical recordings and unresolved pairs sharing a recording code or normalized artist and title. A verified historical export can fill a different Spotify ID when the source plan agrees on valid ISRC, normalized credits and title, explicit flag and duration within two seconds. The original FLAC tag stays unchanged. Keep the source batch in place.
 - chunks/schedule.csv lists jobs in first-occurrence order. The default budget is eight hours of source audio per job. Tracks stay whole. Retries and transitions add wall time without a fixed deadline. The final job can be shorter.
 
 ### Start only one workday

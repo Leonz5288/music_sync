@@ -92,3 +92,33 @@ def online_groups(tracks):
         else:
             groups.append([tid])
     return groups
+
+
+def alternate_ids(state):
+    """Explain merged IDs, reused captures and unresolved metadata collisions."""
+    from collections import defaultdict
+    from itertools import combinations
+
+    tracks = state["tracks"]
+    buckets = defaultdict(list)
+    for g in state["groups"]:
+        tid, *others = g["ids"]
+        t = tracks[tid]
+        for other in others:
+            yield ("已合并", tid, other, "同录音匹配")
+        if g["status"] == "capture":
+            saved = state["media"][g["source"]]["capture_uri"].split(":")[-1]
+            if saved not in g["ids"]:
+                yield ("已复用", tid, saved, "跨 ID 历史录音")
+        code = isrc_key(t.get("isrc"))
+        name = identity(t["title"], (t.get("artists") or [""])[0])
+        if code:
+            buckets[("同 ISRC", code)].append(tid)
+        if all(name):
+            buckets[("同歌手曲名", name)].append(tid)
+    pairs = defaultdict(list)
+    for (reason, _), ids in buckets.items():
+        for pair in combinations(ids, 2):
+            pairs[pair].append(reason)
+    for (left, right), reasons in pairs.items():
+        yield ("未合并", left, right, " / ".join(reasons))
